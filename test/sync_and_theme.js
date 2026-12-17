@@ -151,6 +151,7 @@ w.eval(appSrc);
   const uploaded = JSON.parse(rec.payload);
   assert(uploaded.settings.deck === 'kaoyan' && uploaded.settings.pmode === 'mix' && uploaded.settings.kind === 'base', '云同步包含词库与过词范围设置');
   assert(uploaded.settings.theme === undefined && uploaded.settings.bg === undefined && uploaded.settings.bgShade === undefined, '云同步不包含主题与外观设置');
+  assert(uploaded.ff === 'b10' && typeof uploaded.f === 'string' && Buffer.from(uploaded.f, 'base64').length === 10, 'FSRS 状态采用 10 字节定长二进制编码（b10）');
 
   // 再次同步：应触发 If-None-Match 304，不执行 PUT
   fetchLog.length = 0;

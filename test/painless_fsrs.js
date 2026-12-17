@@ -52,7 +52,7 @@ function swipeCard(el, startX, endX) {
   const initSess = JSON.parse(w.localStorage.getItem('kv.state.v2')).session;
   assert(initSess.ids.every(id => w.KV_WORDS[id].k === 'b'), '默认无痛过词队列全部为大纲词');
 
-  // 3. 左滑快速跳过（未展开释义）→ 自动标注为「熟悉」并写入 FSRS 记录
+  // 3. 左滑快速跳过（未展开释义）→ 禁止一次毕业，首次标注为「模糊」并安排 2 天后二次确认
   const w1 = $('#card-word').textContent;
   swipeCard($('#card'), 260, 120); // 左滑 140px
   const w2 = $('#card-word').textContent;
@@ -60,9 +60,9 @@ function swipeCard(el, startX, endX) {
 
   let state = JSON.parse(w.localStorage.getItem('kv.state.v2'));
   const markedKeys1 = Object.keys(state.marks);
-  assert(markedKeys1.length === 1 && state.marks[markedKeys1[0]] === 1, '未展开释义快速左滑自动标注为「熟悉」');
+  assert(markedKeys1.length === 1 && state.marks[markedKeys1[0]] === 2, '禁止一次通过：首次未展开释义快速左滑标为「模糊」待二次确认');
   const fsrs1 = state.fsrs[markedKeys1[0]];
-  assert(fsrs1 && fsrs1.reps === 1 && fsrs1.s > 4 && fsrs1.due > Date.now(), 'FSRS 自动计算稳定性与下次复习时间');
+  assert(fsrs1 && fsrs1.reps === 1 && fsrs1.due - fsrs1.last === 2 * 86400000, '首次通过安排 2 天后二次确认');
 
   // 4. 右滑返回上一个单词，再左滑前进不会重复计次
   swipeCard($('#card'), 120, 260); // 右滑 140px
@@ -72,11 +72,10 @@ function swipeCard(el, startX, endX) {
   state = JSON.parse(w.localStorage.getItem('kv.state.v2'));
   assert(state.fsrs[markedKeys1[0]].reps === 1, '回看旧词再滑过不会重复计次');
 
-  // 5. 展开释义后较久再切换 → 自动标注为模糊或不会
+  // 5. 展开释义后较久再切换 → 自动标注为「不会」，并在本轮 6 词后轻度复现一次
   await tick(150);
   $('#card').click();
   assert(!$('#card-detail').hidden, '轻点卡片展开释义');
-  // 模拟停留后点击下一个
   const origNow = w.Date.now;
   const fakeBase = origNow();
   w.Date.now = () => fakeBase + 7500; // 模拟仔细阅读 7.5 秒
@@ -88,6 +87,32 @@ function swipeCard(el, startX, endX) {
   const newKey = markedKeys2.find(k => k !== markedKeys1[0]);
   assert(state.marks[newKey] === 3, '展开释义后较久停留自动标注为「不会」');
   assert(state.fsrs[newKey] && state.fsrs[newKey].lapses === 1, 'FSRS 记录遗忘并安排短间隔复习');
+  assert(state.session.ids.length === 51 && state.session.ids[7] === +newKey, '难词在本轮 6 词后轻度复现一次');
+
+  // 5b. 模拟 2 天后第二次快速滑过 w1 → 晋升为「熟悉」；多次模糊的词稳定性与间隔持续拉长
+  const k1 = markedKeys1[0];
+  $('#btn-quit').click();
+  // 推进时间 3 天并把 k1 放到优先复习第一位验证二次确认晋升
+  const DAY = 86400000;
+  const futureNow = origNow() + 3 * DAY;
+  w.Date.now = () => futureNow;
+  $('#chips-painless .pmode[data-pmode="review"]').click();
+  $('#btn-start').click();
+  // 找到 k1 在本轮中的位置（优先复习会把到期词放最前，newKey 刚遗忘排第 1，k1 排第 2）
+  const revSess = JSON.parse(w.localStorage.getItem('kv.state.v2')).session;
+  assert(revSess.ids[0] === +newKey && revSess.ids[1] === +k1, '到期遗忘词优先于初次模糊词');
+  // 第 1 词是 newKey，展开后停留 3.5s（模糊 Hard），验证稳定性较之前提升
+  $('#card').click();
+  w.Date.now = () => futureNow + 3500;
+  $('#btn-next').click();
+  // 第 2 词是 k1，直接快速通过（未展开）→ 二次跨间隔确认，晋升「熟悉」！
+  w.Date.now = () => futureNow + 4500;
+  $('#btn-next').click();
+  w.Date.now = origNow;
+
+  state = JSON.parse(w.localStorage.getItem('kv.state.v2'));
+  assert(state.marks[k1] === 1 && state.fsrs[k1].reps === 2 && state.fsrs[k1].s >= 4, '跨间隔二次确认后正式晋升为「熟悉」');
+  assert(state.marks[newKey] === 2 && state.fsrs[newKey].s > 0.4 && state.fsrs[newKey].due > futureNow, '再次遇到难词转为模糊后稳定性与间隔拉长');
 
   // 6. 优先复习策略会把到期词排在前面
   $('#btn-quit').click();
@@ -161,15 +186,16 @@ function swipeCard(el, startX, endX) {
   const total = session().ids.length;
   for (let n = 0; n < total; n++) $('#btn-next').click();
   assert(!$('#study-done').hidden && $('#study-body').hidden && session().done, '无痛模式结束后显示总结并保存完成状态');
-  assert(pose() === 'cheer' && $('#btn-again-weak').hidden, '全部熟悉时 Stella 欢呼，不显示空的复习入口');
+  assert(pose() === 'book' && !$('#btn-again-weak').hidden, '首次无痛过完新词均待二次确认（模糊），Stella 翻书鼓励并保留复习入口');
   const completed = session();
+  const startPose = pose();
   const poses = new Set(), lines = new Set();
   for (let n = 0; n < 4; n++) {
     poses.add(pose());
     lines.add($('#stella-message').textContent.trim());
     $('#stella-next').click();
   }
-  assert(poses.size === 4 && lines.size === 4 && !lines.has('') && pose() === 'cheer', '四种表情和鼓励语可循环切换');
+  assert(poses.size === 4 && lines.size === 4 && !lines.has('') && pose() === startPose, '四种表情和鼓励语可循环切换');
   w.document.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
   assert(!$('#study-done').hidden && JSON.stringify(session()) === JSON.stringify(completed), '总结页不会回退或重复计次');
   $('#btn-again-painless').click();

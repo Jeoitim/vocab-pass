@@ -211,11 +211,13 @@
     let s, d, reps, lapses, st;
 
     if (!prevCard || !prevCard.reps) {
-      s = FSRS_W[g - 1];
-      d = fsrsClamp(FSRS_W[4] - Math.exp(FSRS_W[5] * (g - 1)) + 1, 1, 10);
+      // 禁止一次毕业：首次见到最高按 Good (3) 起步，需经跨间隔二次确认才进入熟悉
+      const initG = g === 4 ? 3 : g;
+      s = FSRS_W[initG - 1];
+      d = fsrsClamp(FSRS_W[4] - Math.exp(FSRS_W[5] * (initG - 1)) + 1, 1, 10);
       reps = 1;
-      lapses = g === 1 ? 1 : 0;
-      st = g === 1 ? 1 : 2;
+      lapses = initG === 1 ? 1 : 0;
+      st = initG === 1 ? 1 : 2;
     } else {
       const elapsedDays = Math.max(0, (t - (prevCard.last || t)) / DAY_MS);
       const oldS = Math.max(0.1, prevCard.s || 0.4);
@@ -225,6 +227,8 @@
 
       if (elapsedDays < 1) {
         s = oldS * Math.exp(FSRS_W[17] * (g - 3 + FSRS_W[18]));
+        // 多次模糊（Hard）也稳步提升稳定性、拉长间隔，逐渐降低复习权重
+        if (g === 2) s = Math.max(s, oldS * 1.2);
       } else {
         const R = Math.pow(1 + FSRS_FACTOR * elapsedDays / oldS, FSRS_DECAY);
         if (g === 1) {
@@ -235,6 +239,7 @@
           const easyBonus = g === 4 ? FSRS_W[16] : 1;
           s = oldS * (1 + Math.exp(FSRS_W[8]) * (11 - oldD) * Math.pow(oldS, -FSRS_W[9]) *
             (Math.exp((1 - R) * FSRS_W[10]) - 1) * hardPenalty * easyBonus);
+          if (g === 2) s = Math.max(s, oldS * 1.35);
         }
       }
       s = Math.max(0.1, s);
@@ -246,33 +251,60 @@
     let due;
     if (g === 1) {
       due = t + 10 * 60 * 1000;
+    } else if (reps === 1) {
+      // 首次通过统一安排 1~2 天后二次确认（Hard 1 天，Good 2 天）
+      const confirmDays = g === 2 ? 1 : 2;
+      due = t + confirmDays * DAY_MS;
     } else {
       let intervalDays = Math.max(1, Math.round(s / FSRS_FACTOR * (Math.pow(FSRS_RETENTION, 1 / FSRS_DECAY) - 1)));
-      if (g === 2) intervalDays = Math.max(1, Math.min(intervalDays, Math.round(s * 0.8) || 1));
+      if (g === 2) {
+        // 多次模糊的间隔随次数逐步拉长，降低后续复习权重
+        const fuzzyFloor = Math.min(21, Math.round(Math.pow(1.65, reps - 1)));
+        intervalDays = Math.max(fuzzyFloor, Math.min(intervalDays, Math.round(s * 0.85) || 1));
+      }
       due = t + intervalDays * DAY_MS;
     }
 
     return { s: fsrsRound2(s), d: fsrsRound2(d), due, last: t, reps, lapses, st };
   }
 
-  // 根据 FSRS 状态自动映射为三种状态：1 熟悉 / 2 模糊 / 3 不会
+  // 根据 FSRS 状态与复习次数映射三态（1 熟悉 / 2 模糊 / 3 不会）：
+  // 禁止一次通过，至少 2 次跨间隔确认（或多次模糊积累高稳定性）才标为熟悉
   function fsrsToMark(card, rating) {
     if (!card) return 0;
     if (rating === 1 || card.st === 3 || card.s < 1.0) return 3;
-    if (card.s >= 4.0 || (rating === 4 && card.s >= 2.5) || (card.reps >= 2 && rating >= 3 && card.s >= 3.0)) return 1;
+    if (card.reps < 2) return 2;
+    if (rating >= 3 && card.s >= 4.0) return 1;
+    if (rating === 2 && card.reps >= 4 && card.s >= 5.0) return 1;
+    if (rating == null && card.s >= 4.0) return 1;
     return 2;
   }
 
-  // 根据无痛过词时的自然浏览行为自动推断评分（1~4），无需用户手动选择
+  // 根据无痛过词时的自然浏览行为自动推断评分（1~4），并对长时间挂机做截断
   function inferPainlessRating(dwellMs, revealed, afterRevealMs) {
-    const total = Math.min(Math.max(0, dwellMs || 0), 30000);
-    const after = Math.min(Math.max(0, afterRevealMs || 0), 30000);
+    const total = Math.min(Math.max(0, dwellMs || 0), 20000);
+    const after = Math.min(Math.max(0, afterRevealMs || 0), 20000);
     if (!revealed) {
       return total < 3500 ? 4 : 3;
     }
     if (after < 2000 && total < 4500) return 3;
     if (after < 6500) return 2;
     return 1;
+  }
+
+  // 计算到期词的复习优先级（越小越优先）：
+  // 结合当前记忆保留率 R(t,S)，并对多次模糊/高频复习词施加权重衰减
+  function fsrsReviewPriority(card, now) {
+    const R = fsrsRetrievability(card, now);
+    let score = R;
+    if (card.st === 3 || (card.lapses > 0 && card.s < 2)) {
+      score -= 0.12; // 遗忘重学词优先巩固
+    } else if (card.reps >= 2 && card.s >= 1.2) {
+      // 多次模糊或多次复习的词逐步降低复习权重，避免反复霸占复习队列
+      const freqDamping = Math.min(0.28, (card.reps - 1) * 0.055 + Math.log2(1 + card.s) * 0.03);
+      score += freqDamping;
+    }
+    return score;
   }
 
   function recordFsrsReview(i, rating, now) {
@@ -386,11 +418,11 @@
       const m = markOf(i);
       if (!fc && !m) {
         freshList.push(i);
-      } else if ((fc && fc.due <= now) || (!fc && (m === 2 || m === 3))) {
-        const score = fc ? fsrsRetrievability(fc, now) : (m === 3 ? 0.1 : 0.45);
+      } else if ((fc && (fc.due <= now || fsrsRetrievability(fc, now) < 0.85)) || (!fc && (m === 2 || m === 3))) {
+        const score = fc ? fsrsReviewPriority(fc, now) : (m === 3 ? 0.1 : 0.45);
         dueList.push({ i, score });
       } else {
-        const score = fc ? fsrsRetrievability(fc, now) : 0.95;
+        const score = fc ? fsrsReviewPriority(fc, now) : 0.95;
         upcomingList.push({ i, score });
       }
     }
@@ -965,6 +997,15 @@
       const rec = { i, mark: res.mark, prev, rating };
       s.visited[s.pos] = rec;
       s.results.push(rec);
+      // 难词本轮轻度复现：无痛模式下判为「不会」的词在 6 词后再轻度出现一次（每词每轮最多一次）
+      if (rating === 1) {
+        s.requeued = s.requeued || {};
+        if (!s.requeued[i] && s.pos + 3 < s.ids.length) {
+          s.requeued[i] = 1;
+          const insertAt = Math.min(s.ids.length, s.pos + 6);
+          s.ids.splice(insertAt, 0, i);
+        }
+      }
       updateCounts();
     }
     s.pos++;
@@ -1288,13 +1329,22 @@
     loadVoices();
     speechSynthesis.onvoiceschanged = loadVoices;
   }
+  const LANG_SPEECH = { en: 'en-US', ja: 'ja-JP' };
+  function activeDeckLang() {
+    const d = deckOf(curDeck);
+    return (d && d.lang) || 'en';
+  }
   function speak(x) {
     if (!x) return;
     if (!window.speechSynthesis) { toast('这台设备不支持朗读'); return; }
-    const u = new SpeechSynthesisUtterance(x.w.replace(/-/g, ' '));
-    u.lang = 'en-US';
+    const langCode = LANG_SPEECH[activeDeckLang()] || 'en-US';
+    const langPrefix = langCode.split('-')[0];
+    const text = langPrefix === 'en' ? x.w.replace(/-/g, ' ') : (x.p ? x.w : x.w);
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = langCode;
     u.rate = 0.92;
-    const v = voices.find(v => /en[-_]US/i.test(v.lang)) || voices.find(v => /^en/i.test(v.lang));
+    const v = voices.find(v => new RegExp('^' + langCode.replace('-', '[-_]'), 'i').test(v.lang))
+      || voices.find(v => new RegExp('^' + langPrefix, 'i').test(v.lang));
     if (v) u.voice = v;
     try { speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { }
   }
@@ -1889,8 +1939,11 @@
     return hash.map(x => ('00000000' + (x >>> 0).toString(16)).slice(-8)).join('');
   }
 
-  async function syncKeyToUid(key) {
-    const norm = 'vocabpass:v1:' + String(key || '').trim();
+  // 按语言命名空间派生同步 UID：英语保持 vocabpass:v1:<key> 向下兼容，
+  // 未来拓展日语等新语言时自动使用 vocabpass:v1:<lang>:<key>，共用同一同步码且云端分片隔离
+  async function syncKeyToUid(key, lang) {
+    const ns = (!lang || lang === 'en') ? 'vocabpass:v1:' : ('vocabpass:v1:' + lang + ':');
+    const norm = ns + String(key || '').trim();
     try {
       if (window.crypto && crypto.subtle && typeof TextEncoder !== 'undefined') {
         const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(norm));
@@ -1958,13 +2011,71 @@
     return {};
   }
 
-  function encodeFsrsCompact(fsrs) {
-    const out = {};
-    if (!fsrs || typeof fsrs !== 'object') return out;
+  // FSRS 定长二进制紧凑编码（每词固定 10 字节 + Base64，5490 词仅 ~71 KB，远低于 128 KB 上限）
+  // 布局：[0..1] uint16 wordIdx | [2..3] uint16 s*10 | [4] uint8 d*10 |
+  //       [5..6] uint16 last(2h units since 2025-01-01) | [7..8] uint16 dueDelta(hours, 0=10m) |
+  //       [9] uint8 (reps<<4 | lapses<<2 | st)
+  const FSRS_EPOCH_MS = Date.UTC(2025, 0, 1);
+  const FSRS_REC_BYTES = 10;
+
+  function encodeFsrsBinary(fsrs) {
+    if (!fsrs || typeof fsrs !== 'object') return '';
+    const entries = [];
     for (const k in fsrs) {
+      const idx = +k;
       const c = fsrs[k];
-      if (!c || !c.reps) continue;
-      out[k] = [c.s, c.d, Math.round((c.due || 0) / 60000), Math.round((c.last || 0) / 60000), c.reps, c.lapses || 0, c.st || 2];
+      if (!c || !c.reps || idx < 0 || idx > 65535) continue;
+      entries.push([idx, c]);
+    }
+    if (!entries.length) return '';
+    const buf = new Uint8Array(entries.length * FSRS_REC_BYTES);
+    const dv = new DataView(buf.buffer);
+    for (let j = 0; j < entries.length; j++) {
+      const [idx, c] = entries[j];
+      const off = j * FSRS_REC_BYTES;
+      const s10 = fsrsClamp(Math.round((c.s || 0.4) * 10), 1, 65535);
+      const d10 = fsrsClamp(Math.round((c.d || 5) * 10), 10, 100);
+      const lastMs = c.last || Date.now();
+      const lastHr2 = fsrsClamp(Math.round((lastMs - FSRS_EPOCH_MS) / 7200000), 0, 65535);
+      const deltaMs = Math.max(0, (c.due || lastMs) - lastMs);
+      const dueDeltaHr = deltaMs <= 30 * 60000 ? 0 : fsrsClamp(Math.round(deltaMs / 3600000), 1, 65535);
+      const reps4 = fsrsClamp(c.reps | 0, 0, 15);
+      const lapses2 = fsrsClamp(c.lapses | 0, 0, 3);
+      const st2 = (c.st | 0) & 3;
+      dv.setUint16(off, idx, false);
+      dv.setUint16(off + 2, s10, false);
+      dv.setUint8(off + 4, d10);
+      dv.setUint16(off + 5, lastHr2, false);
+      dv.setUint16(off + 7, dueDeltaHr, false);
+      dv.setUint8(off + 9, (reps4 << 4) | (lapses2 << 2) | st2);
+    }
+    let bin = '';
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+    return btoa(bin);
+  }
+
+  function decodeFsrsBinary(b64) {
+    const out = {};
+    if (!b64 || typeof b64 !== 'string') return out;
+    const bin = atob(b64);
+    const count = Math.floor(bin.length / FSRS_REC_BYTES);
+    const buf = new Uint8Array(count * FSRS_REC_BYTES);
+    for (let i = 0; i < buf.length; i++) buf[i] = bin.charCodeAt(i);
+    const dv = new DataView(buf.buffer);
+    for (let j = 0; j < count; j++) {
+      const off = j * FSRS_REC_BYTES;
+      const idx = dv.getUint16(off, false);
+      const s = dv.getUint16(off + 2, false) / 10;
+      const d = dv.getUint8(off + 4) / 10;
+      const lastHr2 = dv.getUint16(off + 5, false);
+      const dueDeltaHr = dv.getUint16(off + 7, false);
+      const flags = dv.getUint8(off + 9);
+      const last = FSRS_EPOCH_MS + lastHr2 * 7200000;
+      const due = last + (dueDeltaHr === 0 ? 10 * 60000 : dueDeltaHr * 3600000);
+      const reps = (flags >> 4) & 15;
+      const lapses = (flags >> 2) & 3;
+      const st = flags & 3;
+      out[idx] = { s, d, due, last, reps, lapses, st };
     }
     return out;
   }
@@ -1996,7 +2107,7 @@
 
   function packSyncPayload() {
     const enc = encodeMarksCompact(S.marks);
-    const f = encodeFsrsCompact(S.fsrs);
+    const fBin = encodeFsrsBinary(S.fsrs);
     const payload = {
       v: SCHEMA,
       mf: enc.mf,
@@ -2005,16 +2116,19 @@
       settings: pickSyncSettings(S.settings),
       updated: S.updated || Date.now()
     };
-    if (Object.keys(f).length) payload.f = f;
+    if (fBin) { payload.ff = 'b10'; payload.f = fBin; }
     return JSON.stringify(payload);
   }
 
   function unpackSyncPayload(raw) {
     const o = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!o || typeof o !== 'object') return null;
+    const fsrs = (o.ff === 'b10' && typeof o.f === 'string')
+      ? decodeFsrsBinary(o.f)
+      : decodeFsrsCompact(o.f || o.fsrs);
     return {
       marks: decodeMarksCompact(o),
-      fsrs: decodeFsrsCompact(o.f || o.fsrs),
+      fsrs,
       settings: pickSyncSettings(o.settings || {}),
       updated: o.updated || 0
     };
@@ -2160,7 +2274,7 @@
     if (msgEl && !opts.silent) msgEl.textContent = '同步中…';
 
     try {
-      const uid = await syncKeyToUid(cfg.key);
+      const uid = await syncKeyToUid(cfg.key, activeDeckLang());
 
       // 1. 若并非纯推送模式，先带 If-None-Match 做 304 零流量拉取检查
       if (!opts.pushOnly) {

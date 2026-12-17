@@ -2,7 +2,7 @@
 // 绑定变量：env.DB (Cloudflare D1)
 // 可选环境变量：env.SYNC_ORIGIN (允许跨域的 Origin，默认 '*' 以支持离线单文件版)
 
-const MAX_PAYLOAD_BYTES = 128 * 1024; // 128 KB 安全上限
+const MAX_PAYLOAD_BYTES = 512 * 1024; // 512 KB 安全上限（覆盖全量 GRE 及多词库 FSRS 二进制同步）
 const UID_RE = /^[a-f0-9]{32,64}$/i;
 
 function corsHeaders(request, env) {

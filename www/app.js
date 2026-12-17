@@ -33,11 +33,12 @@
   const DEF = {
     v: SCHEMA,
     marks: {},                 // i -> 1|2|3
-    session: null,             // {ids,pos,results,label,kind,round,startedAt}
+    fsrs: {},                  // i -> {s,d,due,last,reps,lapses,st}
+    session: null,             // {ids,pos,results,visited,mode,pmode,label,kind,round,startedAt}
     settings: {
       phon: true, autoSpeak: false, hideEx: false, skipKnown: true,
       font: 22, theme: 'auto', bg: 'desk', deskTod: 'auto', deck: 'kaoyan',
-      bgBlur: 0, bgShade: 0
+      bgBlur: 0, bgShade: 0, pmode: 'mix'
     },
     updated: 0
   };
@@ -97,6 +98,7 @@
     if (!o || typeof o !== 'object') return null;
     const out = JSON.parse(JSON.stringify(DEF));
     out.marks = o.marks && typeof o.marks === 'object' ? o.marks : {};
+    out.fsrs = o.fsrs && typeof o.fsrs === 'object' ? o.fsrs : {};
     out.session = o.session || null;
     out.settings = Object.assign({}, DEF.settings, o.settings || {});
     out.updated = o.updated || 0;
@@ -133,7 +135,7 @@
       return true;
     } catch (e) {
       storageStatus.ls = false;
-      storageStatus.err = 'localStorage 写入失败：' + (e && e.name || '');
+      storageStatus.err = '本机存储写入失败';
       return false;
     }
   }
@@ -155,6 +157,170 @@
     if (now) return doSave();
     saveTimer = setTimeout(doSave, 220);
   }
+  /* ---------------- FSRS-5 记忆调度引擎（无痛模式内核） ---------------- */
+  const FSRS_W = [
+    0.40255, 1.18385, 3.173, 15.69105,
+    7.1949, 0.5345, 1.4604, 0.0046,
+    1.54575, 0.1192, 1.01925, 1.9395,
+    0.11, 0.29605, 2.2698, 0.2315,
+    2.9898, 0.51655, 0.6621
+  ];
+  const FSRS_DECAY = -0.5;
+  const FSRS_FACTOR = 19 / 81;
+  const FSRS_RETENTION = 0.9;
+  const DAY_MS = 86400000;
+
+  function fsrsClamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+  function fsrsRound2(v) { return Math.round(v * 100) / 100; }
+
+  function fsrsRetrievability(card, now) {
+    if (!card || !card.s || !card.last) return 0;
+    const elapsedDays = Math.max(0, (now - card.last) / DAY_MS);
+    return Math.pow(1 + FSRS_FACTOR * elapsedDays / card.s, FSRS_DECAY);
+  }
+
+  function fsrsReview(prevCard, rating, now) {
+    const t = now || Date.now();
+    const g = fsrsClamp(rating | 0, 1, 4);
+    let s, d, reps, lapses, st;
+
+    if (!prevCard || !prevCard.reps) {
+      s = FSRS_W[g - 1];
+      d = fsrsClamp(FSRS_W[4] - Math.exp(FSRS_W[5] * (g - 1)) + 1, 1, 10);
+      reps = 1;
+      lapses = g === 1 ? 1 : 0;
+      st = g === 1 ? 1 : 2;
+    } else {
+      const elapsedDays = Math.max(0, (t - (prevCard.last || t)) / DAY_MS);
+      const oldS = Math.max(0.1, prevCard.s || 0.4);
+      const oldD = fsrsClamp(prevCard.d || 5, 1, 10);
+      const d0Easy = fsrsClamp(FSRS_W[4] - Math.exp(FSRS_W[5] * 3) + 1, 1, 10);
+      d = fsrsClamp(FSRS_W[7] * d0Easy + (1 - FSRS_W[7]) * (oldD - FSRS_W[6] * (g - 3)), 1, 10);
+
+      if (elapsedDays < 1) {
+        s = oldS * Math.exp(FSRS_W[17] * (g - 3 + FSRS_W[18]));
+      } else {
+        const R = Math.pow(1 + FSRS_FACTOR * elapsedDays / oldS, FSRS_DECAY);
+        if (g === 1) {
+          s = FSRS_W[11] * Math.pow(oldD, -FSRS_W[12]) *
+            (Math.pow(oldS + 1, FSRS_W[13]) - 1) * Math.exp(FSRS_W[14] * (1 - R));
+        } else {
+          const hardPenalty = g === 2 ? FSRS_W[15] : 1;
+          const easyBonus = g === 4 ? FSRS_W[16] : 1;
+          s = oldS * (1 + Math.exp(FSRS_W[8]) * (11 - oldD) * Math.pow(oldS, -FSRS_W[9]) *
+            (Math.exp((1 - R) * FSRS_W[10]) - 1) * hardPenalty * easyBonus);
+        }
+      }
+      s = Math.max(0.1, s);
+      reps = (prevCard.reps || 0) + 1;
+      lapses = (prevCard.lapses || 0) + (g === 1 ? 1 : 0);
+      st = g === 1 ? 3 : 2;
+    }
+
+    let due;
+    if (g === 1) {
+      due = t + 10 * 60 * 1000;
+    } else {
+      let intervalDays = Math.max(1, Math.round(s / FSRS_FACTOR * (Math.pow(FSRS_RETENTION, 1 / FSRS_DECAY) - 1)));
+      if (g === 2) intervalDays = Math.max(1, Math.min(intervalDays, Math.round(s * 0.8) || 1));
+      due = t + intervalDays * DAY_MS;
+    }
+
+    return { s: fsrsRound2(s), d: fsrsRound2(d), due, last: t, reps, lapses, st };
+  }
+
+  // 根据 FSRS 状态自动映射为三种状态：1 熟悉 / 2 模糊 / 3 不会
+  function fsrsToMark(card, rating) {
+    if (!card) return 0;
+    if (rating === 1 || card.st === 3 || card.s < 1.0) return 3;
+    if (card.s >= 4.0 || (rating === 4 && card.s >= 2.5) || (card.reps >= 2 && rating >= 3 && card.s >= 3.0)) return 1;
+    return 2;
+  }
+
+  // 根据无痛过词时的自然浏览行为自动推断评分（1~4），无需用户手动选择
+  function inferPainlessRating(dwellMs, revealed, afterRevealMs) {
+    const total = Math.min(Math.max(0, dwellMs || 0), 30000);
+    const after = Math.min(Math.max(0, afterRevealMs || 0), 30000);
+    if (!revealed) {
+      return total < 3500 ? 4 : 3;
+    }
+    if (after < 2000 && total < 4500) return 3;
+    if (after < 6500) return 2;
+    return 1;
+  }
+
+  function recordFsrsReview(i, rating, now) {
+    const next = fsrsReview(S.fsrs[i], rating, now || Date.now());
+    S.fsrs[i] = next;
+    const autoMark = fsrsToMark(next, rating);
+    setMark(i, autoMark);
+    return { card: next, mark: autoMark };
+  }
+
+  function painlessStats(now) {
+    const t = now || Date.now();
+    let due = 0, fresh = 0, learned = 0;
+    for (const i of deckSet) {
+      const fc = S.fsrs[i];
+      const m = markOf(i);
+      if (!fc && !m) {
+        fresh++;
+      } else {
+        learned++;
+        if ((fc && fc.due <= t) || (!fc && (m === 2 || m === 3))) due++;
+      }
+    }
+    return { due, fresh, learned };
+  }
+
+  function buildPainlessPool(pmode, limit) {
+    const now = Date.now();
+    const dueList = [];
+    const freshList = [];
+    const upcomingList = [];
+
+    for (const i of deckSet) {
+      const fc = S.fsrs[i];
+      const m = markOf(i);
+      if (!fc && !m) {
+        freshList.push(i);
+      } else if ((fc && fc.due <= now) || (!fc && (m === 2 || m === 3))) {
+        const score = fc ? fsrsRetrievability(fc, now) : (m === 3 ? 0.1 : 0.45);
+        dueList.push({ i, score });
+      } else {
+        const score = fc ? fsrsRetrievability(fc, now) : 0.95;
+        upcomingList.push({ i, score });
+      }
+    }
+
+    dueList.sort((a, b) => a.score - b.score);
+    upcomingList.sort((a, b) => a.score - b.score);
+    const dueIds = dueList.map(x => x.i);
+    const upcomingIds = upcomingList.map(x => x.i);
+    shuffle(freshList);
+
+    const cap = limit > 0 ? limit : 50;
+    let combined;
+    if (pmode === 'review') {
+      combined = dueIds.concat(freshList, upcomingIds);
+    } else if (pmode === 'new') {
+      combined = freshList.concat(dueIds, upcomingIds);
+    } else {
+      // 无痛混合：复习词与新词自然穿插，避免集中“还债”压力
+      combined = [];
+      let di = 0, fi = 0;
+      while (combined.length < cap && (di < dueIds.length || fi < freshList.length)) {
+        if (fi < freshList.length) combined.push(freshList[fi++]);
+        if (combined.length < cap && di < dueIds.length) combined.push(dueIds[di++]);
+        if (combined.length < cap && fi < freshList.length) combined.push(freshList[fi++]);
+      }
+      if (combined.length < cap) {
+        combined = combined.concat(upcomingIds.slice(0, cap - combined.length));
+      }
+    }
+    return combined.slice(0, cap);
+  }
+
   const markOf = i => S.marks[i] || 0;
   function setMark(i, val) {
     const v = val ? (+val) : 0;
@@ -267,7 +433,7 @@
     const style = $('#bg-scrim').style;
     style.setProperty('--bg-filter', bgBlur.valueAsNumber ? `blur(${bgBlur.value}px)` : 'none');
     style.setProperty('--bg-shade', bgShade.value + '%');
-    $('#bg-blur-value').value = bgBlur.value + ' px';
+    $('#bg-blur-value').value = bgBlur.value;
     $('#bg-shade-value').value = bgShade.value + '%';
   }
   $('#bg-effects').addEventListener('input', previewBgEffects);
@@ -302,7 +468,7 @@
     // 同步设置页背景/主题提示
     const bgStatus = $('#bg-status');
     if (bgStatus) {
-      const names = { desk: '动态书桌 · ' + TOD_LABEL[tod], acg: '二次元图床', bing: '必应每日壁纸', none: '纯色极简' };
+      const names = { desk: '动态书桌 · ' + TOD_LABEL[tod], acg: '插画壁纸', bing: '必应每日壁纸', none: '纯色背景' };
       bgStatus.textContent = names[bg] || '动态书桌';
     }
     const todRow = $('#desk-tod-row');
@@ -312,7 +478,7 @@
     const srcHint = $('#bg-source-hint');
     if (srcHint) {
       srcHint.textContent = bg === 'acg'
-        ? '来源：loliapi.com 二次元图床'
+        ? '来源：随机插画壁纸'
         : (bg === 'bing' ? `来源：微软必应每日壁纸（第 ${bingIdx + 1} 天）` : '');
     }
     const autoHint = $('#theme-auto-hint');
@@ -372,7 +538,8 @@
   });
 
   /* ---------------- 概览 ---------------- */
-  const sel = { kind: 'all', round: 'fresh', limit: 50, order: 'rand' };
+  const sel = { kind: 'all', round: 'fresh', limit: 50, order: 'rand', pmode: 'mix' };
+  const PMODE_LABEL = { mix: '无痛混合', review: '优先复习', new: '优先新词' };
 
   function poolFor(kind, round) {
     const out = [];
@@ -414,13 +581,29 @@
     $('#st-unknown').textContent = c.unknown;
     $('#st-fresh').textContent = c.fresh;
 
-    const n = poolFor(sel.kind, sel.round).length;
-    $('#start-hint').textContent = n ? `符合条件 ${n} 个词` : '这个范围里没有词了，换个范围试试';
+    sel.pmode = S.settings.pmode || 'mix';
+    $$('#chips-painless .pmode').forEach(b => {
+      const on = b.dataset.pmode === sel.pmode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+
+    const ps = painlessStats();
+    const hintParts = [];
+    if (ps.due) hintParts.push(`待巩固 ${ps.due} 词`);
+    if (ps.fresh) hintParts.push(`未学新词 ${ps.fresh} 词`);
+    $('#start-hint').textContent = hintParts.length
+      ? `${PMODE_LABEL[sel.pmode]} · ${hintParts.join(' · ')}，左右滑动轻松过词`
+      : '全部词都过了一遍，随时可以继续轻松复习';
+
+    const mn = poolFor(sel.kind, sel.round).length;
+    const mHint = $('#manual-hint');
+    if (mHint) mHint.textContent = mn ? `符合条件 ${mn} 个词` : '这个范围里没有词了，换个范围试试';
 
     // 继续上一轮
     const s = S.session;
     const box = $('#home-resume');
-    if (s && s.pos < s.ids.length) {
+    if (s && !s.done && s.pos < s.ids.length) {
       box.hidden = false;
       $('#resume-info').textContent =
         `${s.label}　已完成 ${s.pos} / ${s.ids.length}，还剩 ${s.ids.length - s.pos} 个`;
@@ -429,6 +612,14 @@
     }
   }
 
+  $('#chips-painless').addEventListener('click', e => {
+    const b = e.target.closest('.pmode'); if (!b) return;
+    sel.pmode = b.dataset.pmode;
+    S.settings.pmode = sel.pmode;
+    save();
+    syncSettingsChanged();
+    renderHome();
+  });
   $('#chips-kind').addEventListener('click', e => {
     const b = e.target.closest('.chip'); if (!b) return;
     sel.kind = b.dataset.kind;
@@ -443,11 +634,28 @@
   });
   $('#sel-limit').addEventListener('change', e => { sel.limit = +e.target.value; });
   $('#sel-order').addEventListener('change', e => { sel.order = e.target.value; });
-  $('#btn-start').addEventListener('click', () => {
+
+  function startPainlessSession(pmode) {
+    const mode = pmode || S.settings.pmode || 'mix';
+    const ids = buildPainlessPool(mode, 50);
+    if (!ids.length) { toast('当前词库还没有可过词汇'); return; }
+    S.session = {
+      ids, pos: 0, results: [], visited: {},
+      mode: 'painless', pmode: mode,
+      label: '无痛模式 · ' + (PMODE_LABEL[mode] || '无痛混合'),
+      startedAt: Date.now()
+    };
+    save(true);
+    go('study');
+    renderCard();
+  }
+
+  $('#btn-start').addEventListener('click', () => startPainlessSession(sel.pmode));
+  $('#btn-start-manual').addEventListener('click', () => {
     const pool = poolFor(sel.kind, sel.round);
     if (!pool.length) { toast('这个范围里没有词了'); return; }
     startSession(pool, {
-      kind: sel.kind, round: sel.round, limit: sel.limit, order: sel.order,
+      mode: 'manual', kind: sel.kind, round: sel.round, limit: sel.limit, order: sel.order,
       label: labelOf(sel.kind) + ' · ' + labelOf2(sel.round)
     });
   });
@@ -476,7 +684,9 @@
     }
     if (opt.limit > 0) ids = ids.slice(0, opt.limit);
     S.session = {
-      ids, pos: 0, results: [], label: opt.label,
+      ids, pos: 0, results: [], visited: {},
+      mode: opt.mode || 'manual',
+      label: opt.label,
       kind: opt.kind, round: opt.round, startedAt: Date.now()
     };
     save(true);
@@ -484,7 +694,10 @@
     renderCard();
   }
 
-  /* ---------------- 卡片 ---------------- */
+  /* ---------------- 卡片与无痛滑动交互 ---------------- */
+  let cardTrack = { i: -1, shownAt: 0, revealed: false, revealedAt: 0 };
+  const isPainless = () => !!(S.session && S.session.mode === 'painless');
+
   function renderCard() {
     const s = S.session;
     if (!s) { go('home'); return; }
@@ -493,23 +706,40 @@
     $('#study-done').hidden = true;
     $('#study-body').hidden = false;
 
+    const painless = isPainless();
+    $('#painless-bar').hidden = !painless;
+    $('#markbar').hidden = painless;
+    $('#studytools').hidden = painless;
+    if ($('#btn-prev')) $('#btn-prev').disabled = s.pos <= 0;
+
     const i = s.ids[s.pos];
     const x = W[i];
     const card = $('#card');
-    card.classList.remove('revealed');
+    card.classList.remove('revealed', 'swiping');
+    card.style.transform = '';
+    card.style.opacity = '';
     document.getElementById('card-detail').hidden = true;
+
+    cardTrack = { i, shownAt: Date.now(), revealed: false, revealedAt: 0 };
 
     const total = s.ids.length;
     $('#study-bar').style.width = (s.pos / total * 100).toFixed(1) + '%';
     $('#study-count').textContent = (s.pos + 1) + ' / ' + total;
     $('#study-label').textContent = s.label || '';
+    const rh = $('#reveal-hint');
+    if (rh) rh.textContent = painless ? '轻点卡片看释义 · 左右滑动切换单词' : '轻点卡片 / 空格 显示释义';
 
     // 徽标
     const badges = [];
     if (x.k === 'd') badges.push('<span class="badge deriv">派生·词形</span>');
     if (x.y) badges.push('<span class="badge rare">含熟词生义</span>');
     const m = markOf(i);
-    if (m) badges.push(`<span class="badge">上次：${MARK[m]}</span>`);
+    if (m) {
+      const cls = MARK_CLS[m] ? ' st-' + MARK_CLS[m] : '';
+      badges.push(`<span class="badge${cls}">${painless ? MARK[m] : '上次：' + MARK[m]}</span>`);
+    } else if (painless) {
+      badges.push('<span class="badge">新词</span>');
+    }
     $('#card-badges').innerHTML = badges.join('');
     // 考试标签（高中/CET4/CET6/考研/IELTS/TOEFL/GRE/GMAT/SAT…）
     const etEl = $('#card-exam');
@@ -527,6 +757,10 @@
     if (card.classList.contains('revealed')) return;
     card.classList.add('revealed');
     $('#card-detail').hidden = false;
+    if (!cardTrack.revealed) {
+      cardTrack.revealed = true;
+      cardTrack.revealedAt = Date.now();
+    }
     if (S.settings.autoSpeak) speak(currentWord());
   }
 
@@ -535,12 +769,49 @@
     return s ? W[s.ids[s.pos]] : null;
   }
 
+  function painlessNext() {
+    const s = S.session;
+    if (!s || s.pos >= s.ids.length) return;
+    s.visited = s.visited || {};
+    const i = s.ids[s.pos];
+    if (!s.visited[s.pos]) {
+      const now = Date.now();
+      const dwellMs = now - (cardTrack.shownAt || now);
+      const afterRevealMs = cardTrack.revealed ? (now - (cardTrack.revealedAt || now)) : 0;
+      const rating = inferPainlessRating(dwellMs, cardTrack.revealed, afterRevealMs);
+      const prev = markOf(i);
+      const res = recordFsrsReview(i, rating, now);
+      const rec = { i, mark: res.mark, prev, rating };
+      s.visited[s.pos] = rec;
+      s.results.push(rec);
+      updateCounts();
+    }
+    s.pos++;
+    save(true);
+    if (s.pos >= s.ids.length) finishSession(); else renderCard();
+  }
+
+  function painlessPrev() {
+    const s = S.session;
+    if (!s) return;
+    if (s.pos <= 0) { toast('已经是第一个词了'); return; }
+    s.pos--;
+    save();
+    $('#study-done').hidden = true;
+    $('#study-body').hidden = false;
+    renderCard();
+  }
+
   function mark(n) {
     const s = S.session;
     if (!s || s.pos >= s.ids.length) return;
     const i = s.ids[s.pos];
     const prev = markOf(i);
     s.results.push({ i, mark: n, prev });
+    if (n === 1 || n === 2 || n === 3) {
+      const rMap = { 1: 4, 2: 2, 3: 1 };
+      S.fsrs[i] = fsrsReview(S.fsrs[i], rMap[n], Date.now());
+    }
     setMark(i, n);
     s.pos++;
     save(true);
@@ -578,16 +849,76 @@
       `<div class="v"><b>${v}</b>模糊</div>` +
       `<div class="u"><b>${u}</b>不会</div>` +
       (sk ? `<div><b>${sk}</b>跳过</div>` : '');
+    const painless = s.mode === 'painless';
+    if ($('#btn-again-painless')) $('#btn-again-painless').hidden = !painless;
     // 本轮结束后保留一个标记，让「继续」不再提示
     S.session = Object.assign({}, s, { done: true });
     save(true);
     if (typeof syncSchedulePush === 'function') syncSchedulePush(true);
   }
 
+  // 左右滑动切换单词（支持触摸与鼠标拖拽）
+  let swipeState = null;
+  let justSwiped = false;
+  function onSwipeStart(x, y, target) {
+    if (target && target.closest('button, a, input')) return;
+    swipeState = { x0: x, y0: y, dx: 0, locked: false, horizontal: false };
+  }
+  function onSwipeMove(x, y) {
+    if (!swipeState) return;
+    const dx = x - swipeState.x0;
+    const dy = y - swipeState.y0;
+    if (!swipeState.locked) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      swipeState.locked = true;
+      swipeState.horizontal = Math.abs(dx) > Math.abs(dy) * 1.15;
+    }
+    if (!swipeState.horizontal) return;
+    swipeState.dx = dx;
+    const card = $('#card');
+    card.classList.add('swiping');
+    card.style.transform = `translateX(${dx * 0.48}px)`;
+    card.style.opacity = String(Math.max(0.55, 1 - Math.abs(dx) / 420));
+  }
+  function onSwipeEnd() {
+    if (!swipeState) return;
+    const st = swipeState;
+    swipeState = null;
+    const card = $('#card');
+    card.classList.remove('swiping');
+    card.style.transform = '';
+    card.style.opacity = '';
+    if (!st.horizontal || Math.abs(st.dx) < 52) return;
+    justSwiped = true;
+    setTimeout(() => { justSwiped = false; }, 120);
+    if (st.dx < -52) {
+      if (isPainless()) painlessNext(); else mark(0);
+    } else if (st.dx > 52) {
+      if (isPainless()) painlessPrev(); else undo();
+    }
+  }
+  $('#card').addEventListener('touchstart', e => {
+    if (e.touches.length === 1) onSwipeStart(e.touches[0].clientX, e.touches[0].clientY, e.target);
+  }, { passive: true });
+  $('#card').addEventListener('touchmove', e => {
+    if (e.touches.length === 1) onSwipeMove(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+  $('#card').addEventListener('touchend', onSwipeEnd, { passive: true });
+  $('#card').addEventListener('touchcancel', onSwipeEnd, { passive: true });
+  $('#card').addEventListener('mousedown', e => {
+    if (e.button === 0) onSwipeStart(e.clientX, e.clientY, e.target);
+  });
+  window.addEventListener('mousemove', e => { if (swipeState) onSwipeMove(e.clientX, e.clientY); });
+  window.addEventListener('mouseup', () => { if (swipeState) onSwipeEnd(); });
+
   $('#card').addEventListener('click', e => {
+    if (justSwiped) return;
     if (e.target.closest('button')) return;
     revealCard();
   });
+  $('#btn-prev').addEventListener('click', painlessPrev);
+  $('#btn-next').addEventListener('click', painlessNext);
+  $('#btn-speak-painless').addEventListener('click', () => speak(currentWord()));
   $('#markbar').addEventListener('click', e => {
     const b = e.target.closest('.mark');
     if (b) { revealCard(); mark(+b.dataset.mark); }
@@ -598,18 +929,21 @@
   $('#btn-quit').addEventListener('click', () => {
     if (!S.session) return;
     if (S.session.pos >= S.session.ids.length) { go('home'); return; }
-    S.session = null; save(true); if (typeof syncSchedulePush === 'function') syncSchedulePush(true); go('home'); toast('已结束本轮（标记已保存）');
+    S.session = null; save(true); if (typeof syncSchedulePush === 'function') syncSchedulePush(true); go('home'); toast('已结束本轮（进度已保存）');
   });
   $('#btn-back-home').addEventListener('click', () => { go('home'); });
+  $('#btn-again-painless').addEventListener('click', () => {
+    startPainlessSession((S.session && S.session.pmode) || S.settings.pmode || 'mix');
+  });
   $('#btn-again-weak').addEventListener('click', () => {
     const ids = (S.session ? S.session.ids : []).filter(i => markOf(i) === 2 || markOf(i) === 3);
     if (!ids.length) { toast('这部分都熟了，没有模糊/不会'); return; }
-    startSession(ids, { kind: 'all', round: 'weak', limit: 0, order: 'rand', label: '模糊+不会 · 再过一遍' });
+    startSession(ids, { mode: 'manual', kind: 'all', round: 'weak', limit: 0, order: 'rand', label: '模糊+不会 · 再过一遍' });
   });
   $('#btn-again-fresh').addEventListener('click', () => {
     const pool = poolFor('all', 'fresh');
     if (!pool.length) { toast('新词都过完了'); return; }
-    startSession(pool, { kind: 'all', round: 'fresh', limit: sel.limit, order: 'rand', label: '新词' });
+    startSession(pool, { mode: 'manual', kind: 'all', round: 'fresh', limit: sel.limit, order: 'rand', label: '新词' });
   });
 
   /* ---------------- 释义渲染 ---------------- */
@@ -992,7 +1326,7 @@
     }
     const ids = exportList(expSet);
     const txt = buildText(expSet, expFmt, { rare: $('#exp-rare').checked, form: $('#exp-form').checked });
-    $('#export-info').textContent = ids.length ? `${ids.length} 个词 · 预计 ${(txt.length / 1024).toFixed(0)} KB` : '这个分类下还没有词';
+    $('#export-info').textContent = ids.length ? `共 ${ids.length} 个词` : '这个分类下还没有词';
     const lines = txt.split('\n');
     $('#export-preview').textContent = txt ? (lines.slice(0, 60).join('\n') + (lines.length > 60 ? '\n…' : '')) : '（还没有可导出的词）';
   }
@@ -1053,15 +1387,9 @@
   function renderSettings() {
     applySettingsUI();
     const c = counts();
-    let used = 0;
-    try { used = (localStorage.getItem(LS_KEY) || '').length; } catch (e) { used = 0; }
-    if (!used && storageStatus.bytes) used = storageStatus.bytes;
     $('#data-info').innerHTML =
-      `词库 ${N} 个词（大纲 ${W.filter(x => x.k === 'b').length} + 派生/词形 ${W.filter(x => x.k === 'd').length}）<br>` +
-      `已标记 <b>${c.marked}</b> 个 · 进度约 ${(used / 1024).toFixed(0)} KB<br>` +
-      `最后保存：${S.updated ? new Date(S.updated).toLocaleTimeString() : '—'}　` +
-      `<span style="color:${storageStatus.idb ? 'var(--good)' : 'var(--dim)'}">IndexedDB ${storageStatus.idb ? '已启用' : '不可用'}</span>`;
-    updateStorageBadge();
+      `当前词库共 ${N} 个词（大纲 ${W.filter(x => x.k === 'b').length} + 派生/词形 ${W.filter(x => x.k === 'd').length}）<br>` +
+      `已学习 <b>${c.marked}</b> 个 · 最近保存：${S.updated ? new Date(S.updated).toLocaleTimeString() : '—'}`;
     syncLoadInputs();
     syncPaint();
     davPaint();
@@ -1114,12 +1442,16 @@
         const o = JSON.parse(r.result);
         if (!o || typeof o !== 'object' || !o.marks) throw new Error('bad');
         S = {
-          marks: o.marks, session: o.session || null,
-          settings: Object.assign({}, DEF.settings, o.settings || {}), updated: Date.now()
+          v: SCHEMA,
+          marks: o.marks,
+          fsrs: o.fsrs && typeof o.fsrs === 'object' ? o.fsrs : {},
+          session: o.session || null,
+          settings: Object.assign({}, DEF.settings, o.settings || {}),
+          updated: Date.now()
         };
         curDeck = deckOf(S.settings.deck) ? S.settings.deck : curDeck;
         buildDeckSet(); syncDeckUI();
-        save(true); syncTheme(); applySettingsUI(); go('home'); updateStorageBadge();
+        save(true); syncTheme(); applySettingsUI(); go('home');
         syncMarkFullDirty();
         toast('进度已恢复');
       } catch (err) { toast('文件格式不对'); }
@@ -1128,9 +1460,9 @@
     e.target.value = '';
   });
   $('#btn-reset').addEventListener('click', () => {
-    if (!confirm('确定清空所有标记和进度？此操作不可恢复（建议先备份）。')) return;
+    if (!confirm('确定清空所有学习进度？此操作不可恢复（建议先导出备份）。')) return;
     S = JSON.parse(JSON.stringify(DEF));
-    save(true); syncTheme(); applySettingsUI(); go('home'); updateStorageBadge();
+    save(true); syncTheme(); applySettingsUI(); go('home');
     syncMarkFullDirty();
     toast('已清空');
   });
@@ -1413,16 +1745,44 @@
     return {};
   }
 
+  function encodeFsrsCompact(fsrs) {
+    const out = {};
+    if (!fsrs || typeof fsrs !== 'object') return out;
+    for (const k in fsrs) {
+      const c = fsrs[k];
+      if (!c || !c.reps) continue;
+      out[k] = [c.s, c.d, Math.round((c.due || 0) / 60000), Math.round((c.last || 0) / 60000), c.reps, c.lapses || 0, c.st || 2];
+    }
+    return out;
+  }
+
+  function decodeFsrsCompact(obj) {
+    const out = {};
+    if (!obj || typeof obj !== 'object') return out;
+    for (const k in obj) {
+      const v = obj[k];
+      if (Array.isArray(v) && v.length >= 5) {
+        out[k] = { s: v[0], d: v[1], due: v[2] * 60000, last: v[3] * 60000, reps: v[4], lapses: v[5] || 0, st: v[6] || 2 };
+      } else if (v && typeof v === 'object' && v.reps) {
+        out[k] = v;
+      }
+    }
+    return out;
+  }
+
   function packSyncPayload() {
     const enc = encodeMarksCompact(S.marks);
-    return JSON.stringify({
+    const f = encodeFsrsCompact(S.fsrs);
+    const payload = {
       v: SCHEMA,
       mf: enc.mf,
       n: enc.n,
       m: enc.m,
       settings: S.settings,
       updated: S.updated || Date.now()
-    });
+    };
+    if (Object.keys(f).length) payload.f = f;
+    return JSON.stringify(payload);
   }
 
   function unpackSyncPayload(raw) {
@@ -1430,6 +1790,7 @@
     if (!o || typeof o !== 'object') return null;
     return {
       marks: decodeMarksCompact(o),
+      fsrs: decodeFsrsCompact(o.f || o.fsrs),
       settings: Object.assign({}, DEF.settings, o.settings || {}),
       updated: o.updated || 0
     };
@@ -1476,7 +1837,7 @@
       setSyncPill('dirty', '待同步');
     } else {
       const t = syncMeta.lastSyncAt ? new Date(syncMeta.lastSyncAt).toLocaleTimeString() : '已连接';
-      if (stEl) stEl.textContent = `已同步 v${syncMeta.ver} · ${t}`;
+      if (stEl) stEl.textContent = `已同步 · ${t}`;
       setSyncPill('ok', '已同步');
     }
   }
@@ -1522,6 +1883,14 @@
         const v = syncMeta.pendingMarks[k];
         if (v === 0) delete base[k]; else base[k] = v;
       }
+      // 合并 FSRS 记录：同一词保留最近一次学习记录
+      const mergedFsrs = Object.assign({}, remote.fsrs || {});
+      for (const k in S.fsrs) {
+        const loc = S.fsrs[k];
+        const rem = mergedFsrs[k];
+        if (!rem || (loc && (loc.last || 0) >= (rem.last || 0))) mergedFsrs[k] = loc;
+      }
+      S.fsrs = mergedFsrs;
       // 如果本地没有改过设置且远端更新较新，则同步远端设置
       if (!syncMeta.dirty && (remote.updated || 0) > (S.updated || 0)) {
         S.settings = Object.assign({}, DEF.settings, remote.settings || {});
@@ -1548,7 +1917,7 @@
       return false;
     }
     if (!ep) {
-      const m = '离线单文件版请先在「高级：自定义同步地址」填写你的 Pages 地址';
+      const m = '当前为本地打开模式，请先在「高级：自定义同步地址」填写同步网址';
       if ($('#sync-msg')) $('#sync-msg').textContent = m;
       if (!opts.silent) toast(m);
       return false;
@@ -1587,9 +1956,9 @@
             saveSyncMeta();
           }
         } else if (r.status === 429 || r.status === 503) {
-          throw new Error('服务繁忙 (HTTP ' + r.status + ')');
+          throw new Error('服务暂时繁忙，请稍后再试');
         } else {
-          throw new Error('拉取失败 (HTTP ' + r.status + ')');
+          throw new Error('同步失败，请稍后重试');
         }
       }
 
@@ -1627,7 +1996,7 @@
             }
             // 继续下一轮循环把合并结果推上去
           } else {
-            throw new Error('上传失败 (HTTP ' + pr.status + ')');
+            throw new Error('同步失败，请稍后重试');
           }
         }
       }
@@ -1635,11 +2004,10 @@
       // 成功后重置退避
       syncBackoffMs = 60000;
       syncBackoffUntil = 0;
-      const bytes = packSyncPayload().length;
       if (msgEl) {
-        msgEl.textContent = `已同步 v${syncMeta.ver} · ${new Date().toLocaleTimeString()}（约 ${(bytes / 1024).toFixed(1)} KB）`;
+        msgEl.textContent = `已同步 · ${new Date().toLocaleTimeString()}`;
       }
-      if (!opts.silent) toast('云同步完成');
+      if (!opts.silent) toast('同步完成');
       return true;
     } catch (e) {
       syncBackoffUntil = Date.now() + syncBackoffMs;
@@ -1756,7 +2124,7 @@
     $('#dav-msg').textContent = '备份上传中…';
     try {
       const r = await davProxyRequest(cfg, 'PUT', JSON.stringify(S));
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (!r.ok) throw new Error('连接失败，请检查地址与账号密码');
       $('#dav-msg').textContent = '已备份到坚果云 ' + new Date().toLocaleTimeString();
       toast('已备份到坚果云');
     } catch (e) {
@@ -1766,10 +2134,10 @@
   async function davPull() {
     const cfg = davCfg();
     if (!cfg.url) { toast('先填坚果云目录地址并保存'); return; }
-    $('#dav-msg').textContent = '从坚果云拉取中…';
+    $('#dav-msg').textContent = '正在从坚果云恢复…';
     try {
       const r = await davProxyRequest(cfg, 'GET');
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (!r.ok) throw new Error('连接失败，请检查地址与账号密码');
       const o = JSON.parse(await r.text());
       const cand = normalize(o);
       if (!cand) throw new Error('格式不对');
@@ -1797,6 +2165,17 @@
     const s = S.session;
     if (!s) return;
     const revealed = $('#card').classList.contains('revealed');
+    if (isPainless()) {
+      if (e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        if (!revealed) revealCard(); else if (s.pos < s.ids.length) painlessNext();
+        return;
+      }
+      if (e.key === 'ArrowRight') { e.preventDefault(); painlessNext(); }
+      else if (e.key === 'ArrowLeft' || e.key === 'Backspace') { e.preventDefault(); painlessPrev(); }
+      else if (e.key.toLowerCase() === 's') { speak(currentWord()); }
+      return;
+    }
     if (e.key === ' ' || e.key === 'Enter') {
       e.preventDefault();
       if (!revealed) revealCard(); else if (s.pos < s.ids.length) mark(1);
@@ -1805,7 +2184,7 @@
     if (e.key === '1') { revealCard(); mark(1); }
     else if (e.key === '2') { revealCard(); mark(2); }
     else if (e.key === '3') { revealCard(); mark(3); }
-    else if (e.key === 'Backspace') { e.preventDefault(); undo(); }
+    else if (e.key === 'Backspace' || e.key === 'ArrowLeft') { e.preventDefault(); undo(); }
     else if (e.key.toLowerCase() === 's') { speak(currentWord()); }
     else if (e.key === 'ArrowRight') { mark(0); }
   });
@@ -1827,7 +2206,7 @@
     syncDeckUI();
 
     if (!N) {
-      document.body.innerHTML = '<div style="padding:40px;text-align:center;color:#98a2b8">词库加载失败：找不到 data.js</div>';
+      document.body.innerHTML = '<div style="padding:40px;text-align:center;color:#98a2b8">词库加载失败，请刷新页面重试</div>';
       return;
     }
 
@@ -1838,7 +2217,6 @@
       const changed = await hydrateFromIDB();
       if (changed) { syncTheme(); applySettingsUI(); renderHome(); }
     } catch (e) { }
-    updateStorageBadge();
     syncLoadInputs();
     syncPaint();
     checkSyncHash();
@@ -1870,15 +2248,6 @@
       if (syncMeta.dirty && loadSyncCfg().key) syncNow({ silent: true, pushOnly: true, keepalive: true });
     });
     window.addEventListener('beforeunload', () => save(true));
-  }
-
-  function updateStorageBadge() {
-    const el = document.getElementById('storage-badge');
-    if (!el) return;
-    const bits = [];
-    bits.push(storageStatus.ls ? 'localStorage ✓' : 'localStorage ×');
-    bits.push(storageStatus.idb ? 'IndexedDB ✓' : 'IndexedDB —');
-    el.textContent = bits.join('　');
   }
 
   boot();

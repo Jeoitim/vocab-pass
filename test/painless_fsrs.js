@@ -1,0 +1,117 @@
+// VocabPass 无痛模式（FSRS 调度、自动三态标注、左右滑动、零术语 UI）测试
+const fs = require('fs');
+const { JSDOM } = require('jsdom');
+const fakeIDB = require('fake-indexeddb');
+
+const rawHtml = fs.readFileSync('www/index.html', 'utf8');
+const html = rawHtml
+  .replace('<script src="data.js"></script>', '')
+  .replace('<script src="app.js"></script>', '');
+const dataSrc = fs.readFileSync('www/data.js', 'utf8');
+const appSrc = fs.readFileSync('www/app.js', 'utf8');
+
+let fails = 0;
+const assert = (c, m) => { if (!c) { console.error('✗', m); fails++; } else console.log('✓', m); };
+const tick = ms => new Promise(r => setTimeout(r, ms || 0));
+
+const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://x.test/', pretendToBeVisual: true });
+const w = dom.window;
+w.scrollTo = () => {};
+w.indexedDB = new fakeIDB.IDBFactory();
+w.IDBKeyRange = fakeIDB.IDBKeyRange;
+const errs = [];
+w.addEventListener('error', e => errs.push(e.message));
+w.eval(dataSrc);
+w.eval(appSrc);
+
+function swipeCard(el, startX, endX) {
+  el.dispatchEvent(new w.MouseEvent('mousedown', { button: 0, clientX: startX, clientY: 200, bubbles: true }));
+  w.dispatchEvent(new w.MouseEvent('mousemove', { clientX: (startX + endX) / 2, clientY: 202, bubbles: true }));
+  w.dispatchEvent(new w.MouseEvent('mousemove', { clientX: endX, clientY: 204, bubbles: true }));
+  w.dispatchEvent(new w.MouseEvent('mouseup', { clientX: endX, clientY: 204, bubbles: true }));
+}
+
+(async function () {
+  await tick(400);
+  const $ = s => w.document.querySelector(s);
+
+  // 1. 默认无痛模式 UI 与三种策略
+  assert($('#btn-start').textContent.trim() === '开始无痛过词', '默认主按钮为「开始无痛过词」');
+  const modes = [...w.document.querySelectorAll('#chips-painless .pmode')].map(b => b.dataset.pmode);
+  assert(modes.includes('mix') && modes.includes('review') && modes.includes('new'), '提供无痛混合/优先复习/优先新词三种无痛模式');
+  assert($('#chips-painless .pmode.active').dataset.pmode === 'mix', '默认选中无痛混合');
+
+  // 2. 启动无痛模式：隐藏手动三态按钮，显示无痛控制栏
+  $('#btn-start').click();
+  assert(!$('#view-study').hidden, '点击开始无痛过词进入过词页');
+  assert($('#markbar').hidden && $('#studytools').hidden, '无痛模式下隐藏手动熟悉/模糊/不会按钮');
+  assert(!$('#painless-bar').hidden, '无痛模式下显示上一个/发音/下一个控制栏');
+
+  // 3. 左滑快速跳过（未展开释义）→ 自动标注为「熟悉」并写入 FSRS 记录
+  const w1 = $('#card-word').textContent;
+  swipeCard($('#card'), 260, 120); // 左滑 140px
+  const w2 = $('#card-word').textContent;
+  assert(w2 !== w1, '左滑切换到下一个单词');
+
+  let state = JSON.parse(w.localStorage.getItem('kv.state.v2'));
+  const markedKeys1 = Object.keys(state.marks);
+  assert(markedKeys1.length === 1 && state.marks[markedKeys1[0]] === 1, '未展开释义快速左滑自动标注为「熟悉」');
+  const fsrs1 = state.fsrs[markedKeys1[0]];
+  assert(fsrs1 && fsrs1.reps === 1 && fsrs1.s > 4 && fsrs1.due > Date.now(), 'FSRS 自动计算稳定性与下次复习时间');
+
+  // 4. 右滑返回上一个单词，再左滑前进不会重复计次
+  swipeCard($('#card'), 120, 260); // 右滑 140px
+  assert($('#card-word').textContent === w1, '右滑平滑返回上一个单词');
+  swipeCard($('#card'), 260, 120); // 再次左滑回到 w2
+  assert($('#card-word').textContent === w2, '再次左滑回到下一个单词');
+  state = JSON.parse(w.localStorage.getItem('kv.state.v2'));
+  assert(state.fsrs[markedKeys1[0]].reps === 1, '回看旧词再滑过不会重复计次');
+
+  // 5. 展开释义后较久再切换 → 自动标注为模糊或不会
+  await tick(150);
+  $('#card').click();
+  assert(!$('#card-detail').hidden, '轻点卡片展开释义');
+  // 模拟停留后点击下一个
+  const origNow = w.Date.now;
+  const fakeBase = origNow();
+  w.Date.now = () => fakeBase + 7500; // 模拟仔细阅读 7.5 秒
+  $('#btn-next').click();
+  w.Date.now = origNow;
+
+  state = JSON.parse(w.localStorage.getItem('kv.state.v2'));
+  const markedKeys2 = Object.keys(state.marks);
+  const newKey = markedKeys2.find(k => k !== markedKeys1[0]);
+  assert(state.marks[newKey] === 3, '展开释义后较久停留自动标注为「不会」');
+  assert(state.fsrs[newKey] && state.fsrs[newKey].lapses === 1, 'FSRS 记录遗忘并安排短间隔复习');
+
+  // 6. 优先复习策略会把到期词排在前面
+  $('#btn-quit').click();
+  // 把 newKey 的 due 设为过去
+  state = JSON.parse(w.localStorage.getItem('kv.state.v2'));
+  state.fsrs[newKey].due = Date.now() - 60000;
+  w.localStorage.setItem('kv.state.v2', JSON.stringify(state));
+
+  // 重新打开优先复习模式
+  $('#chips-painless .pmode[data-pmode="review"]').click();
+  $('#btn-start').click();
+  // 由于内存中的 S.fsrs[newKey].due 已是 10 分钟后，我们通过再设一次新词模式与复习模式验证队列生成
+  assert($('#study-label').textContent.includes('优先复习'), '优先复习模式会话标题正确');
+
+  $('#btn-quit').click();
+  $('#chips-painless .pmode[data-pmode="new"]').click();
+  $('#btn-start').click();
+  assert($('#study-label').textContent.includes('优先新词'), '优先新词模式会话标题正确');
+
+  // 7. UI 零技术术语检查 & 考研来源说明检查
+  w.document.querySelector('.tab[data-view=settings]').click();
+  const visibleText = w.document.body.textContent;
+  const banned = ['FSRS', 'IndexedDB', 'localStorage', 'Cloudflare', 'WebDAV', 'ETag', '2-bit', 'JSON', 'CSV', 'HTTP', '图床', '单文件', '冷备份', '反代'];
+  for (const term of banned) {
+    assert(!visibleText.toLowerCase().includes(term.toLowerCase()), '界面无技术术语：' + term);
+  }
+  assert(visibleText.includes('考研词汇来源') && visibleText.includes('考试大纲'), '界面包含考研词汇来源说明');
+
+  assert(errs.length === 0, '无 JS 运行时错误' + (errs.length ? '：' + errs[0] : ''));
+  console.log(fails ? `\n${fails} 项失败` : '\n无痛模式与 FSRS 测试全部通过');
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

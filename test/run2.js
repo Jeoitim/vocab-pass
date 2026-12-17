@@ -72,11 +72,11 @@ w.eval(appSrc);
     assert(!!d.count, '词库 ' + d.name + ' 有词数 ' + d.count);
   }
 
-  // ---- 过词 ----
+  // ---- 过词（手动模式）----
   w.document.querySelector('.tab[data-view=study]').click();
   w.document.querySelector('.tab[data-view=home]').click();
-  $('#btn-start').click();
-  assert(!$('#view-study').hidden, '开始过词');
+  $('#btn-start-manual').click();
+  assert(!$('#view-study').hidden, '开始手动过词');
   const w1 = $('#card-word').textContent;
   $('#card').click();
   assert(!$('#card-detail').hidden, '翻卡显示释义');

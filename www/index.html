@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f1117">
-<meta name="description" content="VocabPass — 直接过词，不背曲线。考研大纲词汇逐义项讲解，熟词生义带例句，熟悉/模糊/不会一键分类并可多端同步。">
-<title>VocabPass · 过词</title>
+<meta name="description" content="VocabPass — 无痛过词，轻松积累考研词汇。左右滑动流畅过词，自动记录掌握程度并安排复习，考研大纲词汇逐义项讲解，熟词生义带例句，支持多端同步。">
+<title>VocabPass · 无痛过词</title>
 <link rel="icon" href="icons/favicon-32.png" sizes="32x32">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -146,47 +146,69 @@
       <button class="stat" data-scope="fresh"><b id="st-fresh">0</b><span>未学</span></button>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="panel-painless">
       <div class="panel-head">
-        <h3>过词范围</h3>
-        <span class="hint" id="scope-hint">全部词</span>
+        <h3>无痛模式</h3>
+        <span class="hint" id="painless-hint">自动记录掌握程度</span>
       </div>
       <div class="deck-line" id="deck-line"></div>
-      <div class="chips" id="chips-kind">
-        <button class="chip active" data-kind="all">全部词</button>
-        <button class="chip" data-kind="base">仅大纲词</button>
-        <button class="chip" data-kind="deriv">仅派生词</button>
-        <button class="chip" data-kind="sense">仅熟词生义</button>
+      <div class="painless-modes" id="chips-painless" role="radiogroup" aria-label="选择无痛过词模式">
+        <button class="pmode active" data-pmode="mix" role="radio" aria-checked="true">
+          <b>无痛混合</b>
+          <span>新词与复习自然穿插，轻松无负担</span>
+        </button>
+        <button class="pmode" data-pmode="review" role="radio" aria-checked="false">
+          <b>优先复习</b>
+          <span>先把快忘记的词过一遍，再看新词</span>
+        </button>
+        <button class="pmode" data-pmode="new" role="radio" aria-checked="false">
+          <b>优先新词</b>
+          <span>先刷还没见过的词，顺带巩固旧词</span>
+        </button>
       </div>
-      <div class="chips" id="chips-round">
-        <button class="chip active" data-round="fresh">新词</button>
-        <button class="chip" data-round="weak">模糊+不会</button>
-        <button class="chip" data-round="vague">只看模糊</button>
-        <button class="chip" data-round="unknown">只看不会</button>
-        <button class="chip" data-round="review">全部重过</button>
-      </div>
-      <div class="row-between">
-        <label class="field">
-          <span>本轮到</span>
-          <select id="sel-limit">
-            <option value="30">30 词</option>
-            <option value="50" selected>50 词</option>
-            <option value="100">100 词</option>
-            <option value="200">200 词</option>
-            <option value="0">全部</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>顺序</span>
-          <select id="sel-order">
-            <option value="seq">按字母</option>
-            <option value="rand" selected>随机</option>
-            <option value="shuffle-state">打散状态</option>
-          </select>
-        </label>
-      </div>
-      <button class="btn primary big" id="btn-start">开始过词</button>
+      <button class="btn primary big" id="btn-start">开始无痛过词</button>
       <div class="hint center" id="start-hint"></div>
+
+      <details class="fold" id="manual-fold" style="margin-top:12px">
+        <summary>更多过词方式（按范围手动筛选）</summary>
+        <div class="manual-box">
+          <div class="chips" id="chips-kind">
+            <button class="chip active" data-kind="all">全部词</button>
+            <button class="chip" data-kind="base">仅大纲词</button>
+            <button class="chip" data-kind="deriv">仅派生词</button>
+            <button class="chip" data-kind="sense">仅熟词生义</button>
+          </div>
+          <div class="chips" id="chips-round">
+            <button class="chip active" data-round="fresh">新词</button>
+            <button class="chip" data-round="weak">模糊+不会</button>
+            <button class="chip" data-round="vague">只看模糊</button>
+            <button class="chip" data-round="unknown">只看不会</button>
+            <button class="chip" data-round="review">全部重过</button>
+          </div>
+          <div class="row-between">
+            <label class="field">
+              <span>本轮到</span>
+              <select id="sel-limit">
+                <option value="30">30 词</option>
+                <option value="50" selected>50 词</option>
+                <option value="100">100 词</option>
+                <option value="200">200 词</option>
+                <option value="0">全部</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>顺序</span>
+              <select id="sel-order">
+                <option value="seq">按字母</option>
+                <option value="rand" selected>随机</option>
+                <option value="shuffle-state">打散状态</option>
+              </select>
+            </label>
+          </div>
+          <button class="btn" id="btn-start-manual" style="width:100%">按以上范围手动过词</button>
+          <div class="hint center" id="manual-hint"></div>
+        </div>
+      </details>
     </div>
 
     <div class="panel" id="home-resume" hidden>
@@ -200,7 +222,7 @@
 
     <div class="panel">
       <div class="panel-head"><h3>集中背诵</h3></div>
-      <div class="hint">把「模糊 + 不会」的词导出来，抄写或导入到别的 App 背。过完一遍后它们会变少。</div>
+      <div class="hint">把「模糊 + 不会」的词导出来，抄写或导入到其他学习工具继续复习。</div>
       <div class="row-gap">
         <button class="btn" data-export="weak">导出 模糊+不会</button>
         <button class="btn ghost" data-export="unknown">只导不会</button>
@@ -225,7 +247,7 @@
         <div class="exam-tags" id="card-exam"></div>
         <div class="word" id="card-word">—</div>
         <div class="phon" id="card-phon"></div>
-        <div class="reveal-hint" id="reveal-hint">点击卡片 / 空格 显示释义</div>
+        <div class="reveal-hint" id="reveal-hint">轻点卡片看释义 · 左右滑动切换单词</div>
 
         <div class="detail" id="card-detail" hidden>
           <div class="outline" id="card-outline"></div>
@@ -235,7 +257,21 @@
         </div>
       </div>
 
-      <div class="study-actions">
+      <div class="study-actions" id="study-actions">
+        <div id="painless-bar" role="group" aria-label="无痛过词控制" hidden>
+          <button id="btn-prev" aria-keyshortcuts="ArrowLeft" title="上一个词 (←)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            上一个
+          </button>
+          <button id="btn-speak-painless" aria-keyshortcuts="S" title="发音 (S)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+            发音
+          </button>
+          <button id="btn-next" aria-keyshortcuts="ArrowRight" title="下一个词 (→)">
+            下一个
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
         <div id="markbar" role="group" aria-label="标记掌握程度">
           <button class="mark known" data-mark="1" aria-keyshortcuts="1">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m7.8 12.2 2.8 2.8 5.8-6"/></svg>
@@ -272,7 +308,8 @@
       <h2 id="done-title">本轮完成</h2>
       <div class="done-stats" id="done-stats"></div>
       <div class="row-gap wrap">
-        <button class="btn primary" id="btn-again-weak">再过一遍模糊/不会</button>
+        <button class="btn primary" id="btn-again-painless">继续无痛过词</button>
+        <button class="btn" id="btn-again-weak">再过一遍模糊/不会</button>
         <button class="btn" id="btn-again-fresh">继续过新词</button>
         <button class="btn ghost" data-export="weak">导出这部分</button>
         <button class="btn ghost" id="btn-back-home">回概览</button>
@@ -314,14 +351,14 @@
         <button class="chip active" data-fmt="detail">单词+释义+例句</button>
         <button class="chip" data-fmt="brief">单词+释义</button>
         <button class="chip" data-fmt="word">仅单词</button>
-        <button class="chip" data-fmt="csv">CSV 表格</button>
+        <button class="chip" data-fmt="csv">表格文件</button>
       </div>
       <div class="row-between">
         <label class="switch"><input type="checkbox" id="exp-rare"><span>含熟词生义</span></label>
         <label class="switch"><input type="checkbox" id="exp-form"><span>含词形变化</span></label>
       </div>
       <div class="row-gap">
-        <button class="btn primary" id="btn-download">导出文件 .txt</button>
+        <button class="btn primary" id="btn-download">导出文件</button>
         <button class="btn" id="btn-copy">复制到剪贴板</button>
       </div>
       <div class="hint" id="export-info"></div>
@@ -340,7 +377,7 @@
       <div class="panel-head"><h3>外观与背景</h3><span class="hint" id="bg-status">动态书桌</span></div>
       <div class="chips" id="chips-bg">
         <button class="chip active" data-bg="desk">动态书桌（默认）</button>
-        <button class="chip" data-bg="acg">二次元图床</button>
+        <button class="chip" data-bg="acg">插画壁纸</button>
         <button class="chip" data-bg="bing">必应每日壁纸</button>
         <button class="chip" data-bg="none">关闭背景</button>
       </div>
@@ -361,8 +398,8 @@
       <div id="bg-effects">
         <label for="set-bg-blur">壁纸模糊</label>
         <input type="range" id="set-bg-blur" min="0" max="24" value="0">
-        <output for="set-bg-blur" id="bg-blur-value">0 px</output>
-        <label for="set-bg-shade">遮罩不透明度</label>
+        <output for="set-bg-blur" id="bg-blur-value">0</output>
+        <label for="set-bg-shade">背景压暗</label>
         <input type="range" id="set-bg-shade" min="0" max="100" value="0">
         <output for="set-bg-shade" id="bg-shade-value">0%</output>
       </div>
@@ -377,12 +414,11 @@
       <div class="hint" id="theme-auto-hint" style="margin-top:6px"></div>
     </div>
 
-    <!-- 云同步（主力 · Cloudflare D1） -->
+    <!-- 多端同步 -->
     <div class="panel">
-      <div class="panel-head"><h3>多端云同步（Cloudflare D1）</h3><span class="hint" id="sync-state">未开启</span></div>
+      <div class="panel-head"><h3>多端同步</h3><span class="hint" id="sync-state">未开启</span></div>
       <div class="hint" style="margin-bottom:10px">
-        免注册账号：生成一串同步码并在另一台设备输入（或打开配对链接）即可自动同步。
-        采用 ETag 304 零流量检查、2-bit 紧凑压缩与延迟合并推送，多端离线刷词不会互相覆盖。
+        无需注册账号：生成一串同步码并在另一台设备输入（或打开配对链接）即可自动同步，离线过词后联网也会自动合并进度。
       </div>
       <div class="field">
         <span>同步码</span>
@@ -395,10 +431,10 @@
         <button class="btn ghost" id="btn-sync-now">立即同步</button>
       </div>
       <details class="fold" style="margin-top:10px">
-        <summary>高级：自定义同步地址（离线单文件版适用）</summary>
+        <summary>高级：自定义同步地址</summary>
         <div class="field" style="margin-top:8px">
           <span>服务地址</span>
-          <input id="sync-endpoint" type="text" placeholder="留空默认 /api/sync（离线版填 https://你的域名/api/sync）" autocomplete="off">
+          <input id="sync-endpoint" type="text" placeholder="留空使用默认服务，本地打开时可填写完整网址" autocomplete="off">
         </div>
       </details>
       <div class="hint" id="sync-msg" style="margin-top:8px"></div>
@@ -421,24 +457,23 @@
     <div class="panel">
       <div class="panel-head"><h3>数据与备份</h3></div>
       <div class="hint" id="data-info"></div>
-      <div class="hint" id="storage-badge" style="margin-top:5px;font-family:ui-monospace,Menlo,monospace;font-size:11.5px"></div>
       <div class="row-gap wrap">
-        <button class="btn" id="btn-backup">备份进度(.json)</button>
+        <button class="btn" id="btn-backup">导出进度备份</button>
         <button class="btn ghost" id="btn-restore">恢复进度</button>
         <button class="btn ghost" id="btn-reset">清空全部进度</button>
       </div>
       <div class="hint" style="margin-top:10px">
-        进度自动保存在本机（localStorage 快照 + IndexedDB 主副本），并可随时导出 JSON 备份。
+        学习进度会自动保存在当前设备，换设备前可随时导出备份文件。
       </div>
       <input type="file" id="file-restore" accept=".json,application/json" hidden>
 
-      <!-- 坚果云 WebDAV 仅作为可选手动备份方式 -->
+      <!-- 坚果云网盘备份（可选） -->
       <details class="fold" style="margin-top:12px">
-        <summary>坚果云 WebDAV 备份（可选 · 手动备份/恢复）<span class="hint" id="dav-state" style="margin-left:8px">未配置</span></summary>
+        <summary>坚果云网盘备份（可选）<span class="hint" id="dav-state" style="margin-left:8px">未配置</span></summary>
         <div class="hint" style="margin:8px 0 10px">
-          仅作手动冷备份使用（主力实时多端同步请用上方 Cloudflare D1）。通过同源反代 <code>/api/dav</code> 解决坚果云跨域限制，服务端不保存账号密码。
+          可将学习进度手动备份到你的坚果云网盘，或随时从网盘恢复，系统不会保存你的账号密码。
         </div>
-        <div class="field"><span>目录地址</span><input id="dav-url" type="text" placeholder="https://dav.jianguoyun.com/dav/VocabPass/"></div>
+        <div class="field"><span>目录地址</span><input id="dav-url" type="text" placeholder="填写坚果云同步文件夹地址"></div>
         <div class="field" style="margin-top:6px"><span>账号</span><input id="dav-user" type="text" placeholder="坚果云邮箱" autocomplete="off"></div>
         <div class="field" style="margin-top:6px"><span>应用密码</span><input id="dav-pass" type="password" placeholder="第三方应用密码" autocomplete="off"></div>
         <div class="row-gap wrap">
@@ -451,18 +486,19 @@
     </div>
 
     <div class="panel">
-      <div class="panel-head"><h3>快捷键</h3></div>
+      <div class="panel-head"><h3>快捷键与手势</h3></div>
       <div class="keys">
-        <div><kbd>空格</kbd> 显示释义 / 下一张</div>
-        <div><kbd>1</kbd> 熟悉　<kbd>2</kbd> 模糊　<kbd>3</kbd> 不会</div>
-        <div><kbd>⌫</kbd> 撤销　<kbd>S</kbd> 发音　<kbd>→</kbd> 跳过</div>
+        <div><kbd>左滑</kbd> / <kbd>→</kbd> 下一个词　<kbd>右滑</kbd> / <kbd>←</kbd> 上一个词</div>
+        <div><kbd>空格</kbd> 显示释义 / 下一个词　<kbd>S</kbd> 发音</div>
+        <div>手动模式：<kbd>1</kbd> 熟悉　<kbd>2</kbd> 模糊　<kbd>3</kbd> 不会　<kbd>⌫</kbd> 撤销</div>
       </div>
     </div>
     <div class="panel">
-      <div class="panel-head"><h3>关于</h3></div>
+      <div class="panel-head"><h3>关于与词汇来源</h3></div>
       <div class="hint">
-        词库：考研英语大纲 5500 词 + 同根派生/词形词，释义与例句来自公开词典数据。<br>
-        默认本地存储，开启同步码后仅同步你的词库标记与偏好设置。
+        <b>考研词汇来源：</b>以全国硕士研究生招生考试英语（一/二）考试大纲 5500 核心词为基准，补充常用同根派生词与词形变化，并结合历年考研真题及四六级高频语境整理逐义项释义、熟词生义提示与双语例句。<br>
+        <b>其他词库：</b>内置四级、六级、雅思、托福、GRE 词表，切换词库时已学进度自动保留。<br>
+        <b>数据隐私：</b>默认保存在当前设备，开启同步码后仅同步你的学习进度与偏好设置。
       </div>
     </div>
   </section>

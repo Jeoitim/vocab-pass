@@ -136,8 +136,8 @@ w.eval(appSrc);
   const key = $('#sync-key').value;
   assert(/^VP-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(key), '生成高熵同步码：' + key);
 
-  // 先标记一个词
-  $('#btn-start').click();
+  // 先标记一个词（手动模式）
+  $('#btn-start-manual').click();
   $('#card').click();
   $('#markbar .mark.known').click(); // 标记第 1 个词
 

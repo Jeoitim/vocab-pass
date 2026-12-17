@@ -35,17 +35,22 @@ function swipeCard(el, startX, endX) {
   await tick(400);
   const $ = s => w.document.querySelector(s);
 
-  // 1. 默认无痛模式 UI 与三种策略
+  // 1. 默认无痛模式 UI、大纲词主进度与额外派生词卡片
+  assert($('#home-total').textContent.trim() === '/ 5490', '主进度默认仅统计必备大纲词（5490 词）');
+  assert($('#st-deriv-known').textContent.trim() === '0' && $('#st-deriv-total').textContent.trim() === '/ 7328', '主进度下方卡片单独显示额外掌握派生词数量');
   assert($('#btn-start').textContent.trim() === '开始无痛过词', '默认主按钮为「开始无痛过词」');
   const modes = [...w.document.querySelectorAll('#chips-painless .pmode')].map(b => b.dataset.pmode);
   assert(modes.includes('mix') && modes.includes('review') && modes.includes('new'), '提供无痛混合/优先复习/优先新词三种无痛模式');
   assert($('#chips-painless .pmode.active').dataset.pmode === 'mix', '默认选中无痛混合');
+  assert(!$('#set-painless-deriv').checked, '默认不穿插派生词，专注必备大纲词');
 
-  // 2. 启动无痛模式：隐藏手动三态按钮，显示无痛控制栏
+  // 2. 启动无痛模式：隐藏手动三态按钮，默认只出大纲词
   $('#btn-start').click();
   assert(!$('#view-study').hidden, '点击开始无痛过词进入过词页');
   assert($('#markbar').hidden && $('#studytools').hidden, '无痛模式下隐藏手动熟悉/模糊/不会按钮');
   assert(!$('#painless-bar').hidden, '无痛模式下显示上一个/发音/下一个控制栏');
+  const initSess = JSON.parse(w.localStorage.getItem('kv.state.v2')).session;
+  assert(initSess.ids.every(id => w.KV_WORDS[id].k === 'b'), '默认无痛过词队列全部为大纲词');
 
   // 3. 左滑快速跳过（未展开释义）→ 自动标注为「熟悉」并写入 FSRS 记录
   const w1 = $('#card-word').textContent;
@@ -101,6 +106,41 @@ function swipeCard(el, startX, endX) {
   $('#chips-painless .pmode[data-pmode="new"]').click();
   $('#btn-start').click();
   assert($('#study-label').textContent.includes('优先新词'), '优先新词模式会话标题正确');
+
+  // 6b. 开启「穿插关联派生词」以及手动选择「全部词」时，按 20% 固定比例穿插且优先关联本次大纲词
+  $('#btn-quit').click();
+  $('#set-painless-deriv').checked = true;
+  $('#set-painless-deriv').dispatchEvent(new w.Event('change', { bubbles: true }));
+  $('#btn-start').click();
+  const mixSess = JSON.parse(w.localStorage.getItem('kv.state.v2')).session;
+  const mixDerivs = mixSess.ids.filter(id => w.KV_WORDS[id].k === 'd');
+  const mixBases = new Set(mixSess.ids.filter(id => w.KV_WORDS[id].k === 'b').map(id => w.KV_WORDS[id].w.toLowerCase()));
+  assert(mixSess.ids.length === 50 && mixDerivs.length === 10, '无痛穿插派生词按 20% 固定比例添加（50 词含 10 派生词）');
+  const relatedHits = mixDerivs.filter(id => {
+    const x = w.KV_WORDS[id];
+    if (x.r && x.r.some(r => mixBases.has(String(r[0]).toLowerCase()))) return true;
+    for (const bid of mixSess.ids) {
+      const bx = w.KV_WORDS[bid];
+      if (bx.k !== 'b') continue;
+      if (bx.r && bx.r.some(r => String(r[0]).toLowerCase() === x.w.toLowerCase())) return true;
+      if (bx.f && bx.f.some(f => String(f[1]).toLowerCase() === x.w.toLowerCase())) return true;
+    }
+    return false;
+  });
+  assert(relatedHits.length >= 6, '穿插的派生词优先与本次大纲词同根关联（命中 ' + relatedHits.length + '/10）');
+
+  // 手动模式选「全部词」同样按 20% 固定比例添加派生词
+  $('#btn-quit').click();
+  $('#chips-kind .chip[data-kind="all"]').click();
+  $('#btn-start-manual').click();
+  const manualAllSess = JSON.parse(w.localStorage.getItem('kv.state.v2')).session;
+  const manualDerivs = manualAllSess.ids.filter(id => w.KV_WORDS[id].k === 'd');
+  assert(manualAllSess.ids.length === 50 && manualDerivs.length === 10, '手动选择全部词按 20% 固定比例添加派生词');
+
+  // 点击额外派生词卡片进入词表派生词筛选
+  $('#btn-quit').click();
+  $('#deriv-bonus-card').click();
+  assert(!$('#view-list').hidden && $('#chips-filter .chip.active').dataset.filter === 'deriv', '点击额外派生词卡片跳转至派生词列表');
 
   // 7. UI 零技术术语检查 & 考研来源说明检查
   w.document.querySelector('.tab[data-view=settings]').click();

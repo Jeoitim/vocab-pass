@@ -149,7 +149,7 @@ w.eval(appSrc);
   const [uid, rec] = [...cloudDB.entries()][0];
   assert(rec.ver === 1, '云端版本号初始化为 v1');
   const uploaded = JSON.parse(rec.payload);
-  assert(uploaded.settings.deck === 'kaoyan' && uploaded.settings.pmode === 'mix' && uploaded.settings.kind === 'all', '云同步包含词库与过词范围设置');
+  assert(uploaded.settings.deck === 'kaoyan' && uploaded.settings.pmode === 'mix' && uploaded.settings.kind === 'base', '云同步包含词库与过词范围设置');
   assert(uploaded.settings.theme === undefined && uploaded.settings.bg === undefined && uploaded.settings.bgShade === undefined, '云同步不包含主题与外观设置');
 
   // 再次同步：应触发 If-None-Match 304，不执行 PUT

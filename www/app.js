@@ -16,9 +16,34 @@
   let W = ALL_WORDS;        // 当前词库的词（切换时重载）
   let N = W.length;
   let deckSet = new Set();      // 当前词库的词下标
+  let baseSet = new Set();      // 当前词库的大纲词下标
+  let derivSet = new Set();     // 当前词库的派生词下标
+  let baseToDerivs = new Map(); // 大纲词下标 -> 关联派生词下标列表
   function buildDeckSet() {
     deckSet = new Set();
-    for (let i = 0; i < N; i++) if (W[i].d === curDeck) deckSet.add(i);
+    baseSet = new Set();
+    derivSet = new Set();
+    baseToDerivs = new Map();
+    for (let i = 0; i < N; i++) {
+      if (W[i].d !== curDeck) continue;
+      deckSet.add(i);
+      if (W[i].k === 'b') baseSet.add(i); else derivSet.add(i);
+    }
+    const link = (bi, di) => {
+      if (!baseSet.has(bi) || !derivSet.has(di)) return;
+      let list = baseToDerivs.get(bi);
+      if (!list) { list = []; baseToDerivs.set(bi, list); }
+      if (!list.includes(di)) list.push(di);
+    };
+    for (const bi of baseSet) {
+      const x = W[bi];
+      if (x.r) for (const r of x.r) { const di = findWord(r[0]); if (di >= 0) link(bi, di); }
+      if (x.f) for (const f of x.f) { const di = findWord(f[1]); if (di >= 0) link(bi, di); }
+    }
+    for (const di of derivSet) {
+      const x = W[di];
+      if (x.r) for (const r of x.r) { const bi = findWord(r[0]); if (bi >= 0) link(bi, di); }
+    }
   }
   const inDeck = i => deckSet.has(i);
   const LS_KEY = 'kv.state.v2';
@@ -38,8 +63,8 @@
     settings: {
       phon: true, autoSpeak: false, hideEx: false, skipKnown: true,
       font: 22, theme: 'auto', bg: 'desk', deskTod: 'auto', deck: 'kaoyan',
-      bgBlur: 0, bgShade: 30, pmode: 'mix',
-      kind: 'all', round: 'fresh', limit: 50, order: 'rand'
+      bgBlur: 0, bgShade: 30, pmode: 'mix', painlessDeriv: false,
+      kind: 'base', round: 'fresh', limit: 50, order: 'rand'
     },
     updated: 0
   };
@@ -258,10 +283,86 @@
     return { card: next, mark: autoMark };
   }
 
+  const DERIV_RATIO = 0.2; // 含派生词时按固定 20% 比例穿插
+
+  // 按固定比例穿插派生词，并优先选取与本次大纲词同根/相关的派生词
+  function mixRelatedDerivs(baseIds, derivPool, totalCap, ratio) {
+    const r = ratio || DERIV_RATIO;
+    if (!baseIds.length) return totalCap > 0 ? derivPool.slice(0, totalCap) : derivPool.slice();
+    if (!derivPool.length) return totalCap > 0 ? baseIds.slice(0, totalCap) : baseIds.slice();
+
+    const targetTotal = totalCap > 0
+      ? Math.min(totalCap, baseIds.length + derivPool.length)
+      : baseIds.length + Math.min(derivPool.length, Math.round(baseIds.length * r / (1 - r)));
+    const derivTarget = targetTotal >= 5 ? Math.min(derivPool.length, Math.max(1, Math.round(targetTotal * r))) : 0;
+    const baseTarget = Math.min(baseIds.length, targetTotal - derivTarget);
+    const chosenBases = baseIds.slice(0, baseTarget);
+    if (!derivTarget) return chosenBases;
+
+    const derivAllowed = new Set(derivPool);
+    const pickedSet = new Set();
+    const attached = new Map(); // basePos -> [derivId, ...]
+    let pickedCount = 0;
+
+    // 第一轮：优先挑与本次大纲词直接关联的派生词（每个大纲词先取 1 个）
+    for (let pos = 0; pos < chosenBases.length && pickedCount < derivTarget; pos++) {
+      const rels = baseToDerivs.get(chosenBases[pos]);
+      if (!rels) continue;
+      for (const di of rels) {
+        if (derivAllowed.has(di) && !pickedSet.has(di)) {
+          pickedSet.add(di);
+          attached.set(pos, [di]);
+          pickedCount++;
+          break;
+        }
+      }
+    }
+    // 第二轮：如果关联派生词还不够，允许同一大纲词再补第 2 个关联派生词
+    for (let pos = 0; pos < chosenBases.length && pickedCount < derivTarget; pos++) {
+      const rels = baseToDerivs.get(chosenBases[pos]);
+      if (!rels) continue;
+      for (const di of rels) {
+        if (derivAllowed.has(di) && !pickedSet.has(di)) {
+          pickedSet.add(di);
+          const arr = attached.get(pos) || [];
+          arr.push(di);
+          attached.set(pos, arr);
+          pickedCount++;
+          break;
+        }
+      }
+    }
+    // 兜底：若本次大纲词关联派生词不足目标比例，再从剩余派生池补足
+    const fallbackDerivs = [];
+    for (const di of derivPool) {
+      if (pickedCount >= derivTarget) break;
+      if (!pickedSet.has(di)) {
+        pickedSet.add(di);
+        fallbackDerivs.push(di);
+        pickedCount++;
+      }
+    }
+
+    // 穿插排布：关联派生词紧随对应大纲词后出现，兜底派生词按节奏均匀穿插
+    const out = [];
+    const stride = fallbackDerivs.length ? Math.max(2, Math.floor(chosenBases.length / fallbackDerivs.length)) : 0;
+    let fi = 0;
+    for (let pos = 0; pos < chosenBases.length; pos++) {
+      out.push(chosenBases[pos]);
+      const relList = attached.get(pos);
+      if (relList) for (const di of relList) out.push(di);
+      if (stride && fi < fallbackDerivs.length && (pos + 1) % stride === 0) {
+        out.push(fallbackDerivs[fi++]);
+      }
+    }
+    while (fi < fallbackDerivs.length) out.push(fallbackDerivs[fi++]);
+    return out;
+  }
+
   function painlessStats(now) {
     const t = now || Date.now();
     let due = 0, fresh = 0, learned = 0;
-    for (const i of deckSet) {
+    for (const i of baseSet) {
       const fc = S.fsrs[i];
       const m = markOf(i);
       if (!fc && !m) {
@@ -274,13 +375,13 @@
     return { due, fresh, learned };
   }
 
-  function buildPainlessPool(pmode, limit) {
+  function buildOrderedByPmode(idSet, pmode, cap) {
     const now = Date.now();
     const dueList = [];
     const freshList = [];
     const upcomingList = [];
 
-    for (const i of deckSet) {
+    for (const i of idSet) {
       const fc = S.fsrs[i];
       const m = markOf(i);
       if (!fc && !m) {
@@ -300,26 +401,33 @@
     const upcomingIds = upcomingList.map(x => x.i);
     shuffle(freshList);
 
-    const cap = limit > 0 ? limit : 50;
     let combined;
     if (pmode === 'review') {
       combined = dueIds.concat(freshList, upcomingIds);
     } else if (pmode === 'new') {
       combined = freshList.concat(dueIds, upcomingIds);
     } else {
-      // 无痛混合：复习词与新词自然穿插，避免集中“还债”压力
       combined = [];
       let di = 0, fi = 0;
-      while (combined.length < cap && (di < dueIds.length || fi < freshList.length)) {
+      const target = cap > 0 ? cap : (dueIds.length + freshList.length);
+      while (combined.length < target && (di < dueIds.length || fi < freshList.length)) {
         if (fi < freshList.length) combined.push(freshList[fi++]);
-        if (combined.length < cap && di < dueIds.length) combined.push(dueIds[di++]);
-        if (combined.length < cap && fi < freshList.length) combined.push(freshList[fi++]);
+        if (combined.length < target && di < dueIds.length) combined.push(dueIds[di++]);
+        if (combined.length < target && fi < freshList.length) combined.push(freshList[fi++]);
       }
-      if (combined.length < cap) {
-        combined = combined.concat(upcomingIds.slice(0, cap - combined.length));
+      if (combined.length < target) {
+        combined = combined.concat(upcomingIds.slice(0, target - combined.length));
       }
     }
-    return combined.slice(0, cap);
+    return cap > 0 ? combined.slice(0, cap) : combined;
+  }
+
+  function buildPainlessPool(pmode, limit, includeDeriv) {
+    const cap = limit > 0 ? limit : 50;
+    const basePool = buildOrderedByPmode(baseSet, pmode, cap);
+    if (!includeDeriv || !derivSet.size) return basePool;
+    const derivPool = buildOrderedByPmode(derivSet, pmode, 0);
+    return mixRelatedDerivs(basePool, derivPool, cap, DERIV_RATIO);
   }
 
   const markOf = i => S.marks[i] || 0;
@@ -508,16 +616,26 @@
     return a;
   }
 
-  /* ---------------- 统计 ---------------- */
+  /* ---------------- 统计（主进度聚焦必备大纲词，派生词单独统计为额外收获） ---------------- */
   function counts() {
     let k = 0, v = 0, u = 0;
+    let dk = 0, dv = 0, du = 0;
     for (const key in S.marks) {
-      if (!inDeck(+key)) continue;
+      const idx = +key;
+      if (!inDeck(idx)) continue;
       const m = S.marks[key];
-      if (m === 1) k++; else if (m === 2) v++; else if (m === 3) u++;
+      if (baseSet.has(idx)) {
+        if (m === 1) k++; else if (m === 2) v++; else if (m === 3) u++;
+      } else if (derivSet.has(idx)) {
+        if (m === 1) dk++; else if (m === 2) dv++; else if (m === 3) du++;
+      }
     }
-    const total = deckSet.size;
-    return { known: k, vague: v, unknown: u, marked: k + v + u, fresh: total - (k + v + u), total };
+    const total = baseSet.size;
+    const derivTotal = derivSet.size;
+    return {
+      known: k, vague: v, unknown: u, marked: k + v + u, fresh: total - (k + v + u), total,
+      derivKnown: dk, derivVague: dv, derivUnknown: du, derivMarked: dk + dv + du, derivTotal
+    };
   }
 
   /* ---------------- 视图切换 ---------------- */
@@ -538,7 +656,7 @@
   });
 
   /* ---------------- 概览 ---------------- */
-  const sel = { kind: 'all', round: 'fresh', limit: 50, order: 'rand', pmode: 'mix' };
+  const sel = { kind: 'base', round: 'fresh', limit: 50, order: 'rand', pmode: 'mix', painlessDeriv: false };
   const PMODE_LABEL = { mix: '无痛混合', review: '优先复习', new: '优先新词' };
 
   function poolFor(kind, round) {
@@ -547,7 +665,7 @@
       const x = W[i];
       if (kind === 'base' && x.k !== 'b') continue;
       if (kind === 'deriv' && x.k !== 'd') continue;
-      if (kind === 'sense' && !x.y) continue;
+      if (kind === 'sense' && !(x.k === 'b' && x.y)) continue;
       const m = markOf(i);
       if (round === 'fresh' && m) continue;
       if (round === 'weak' && m !== 2 && m !== 3) continue;
@@ -561,17 +679,29 @@
 
   function updateCounts() {
     const c = counts();
-    const set=(id,v)=>{const el=document.getElementById(id); if(el) el.textContent=v;};
-    set('st-known',c.known); set('st-vague',c.vague); set('st-unknown',c.unknown); set('st-fresh',c.fresh);
-    set('home-done',c.marked); set('home-total','/ '+N);
-    const bar=document.getElementById('home-bar'); if(bar) bar.style.width=(c.marked/N*100).toFixed(2)+'%';
-    const sub=document.getElementById('home-sub');
-    if(sub) sub.textContent=`熟悉 ${c.known} · 模糊 ${c.vague} · 不会 ${c.unknown} · 未学 ${c.fresh}`;
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('st-known', c.known); set('st-vague', c.vague); set('st-unknown', c.unknown); set('st-fresh', c.fresh);
+    set('home-done', c.marked); set('home-total', '/ ' + c.total);
+    const bar = document.getElementById('home-bar');
+    if (bar) bar.style.width = (c.total ? (c.marked / c.total * 100) : 0).toFixed(2) + '%';
+    const sub = document.getElementById('home-sub');
+    if (sub) sub.textContent = `熟悉 ${c.known} · 模糊 ${c.vague} · 不会 ${c.unknown} · 未学 ${c.fresh}`;
+    set('st-deriv-known', c.derivKnown);
+    set('st-deriv-total', '/ ' + c.derivTotal);
+    const dSub = document.getElementById('st-deriv-sub');
+    if (dSub) {
+      dSub.textContent = c.derivMarked
+        ? `已额外过 ${c.derivMarked} 词（模糊 ${c.derivVague} · 不会 ${c.derivUnknown}），点击查看`
+        : '不计入必备大纲进度，可穿插拓展考核';
+    }
+    const bonusCard = document.getElementById('deriv-bonus-card');
+    if (bonusCard) bonusCard.hidden = c.derivTotal === 0;
   }
 
   function syncScopeFromSettings() {
     sel.pmode = S.settings.pmode || 'mix';
-    sel.kind = S.settings.kind || 'all';
+    sel.painlessDeriv = !!S.settings.painlessDeriv;
+    sel.kind = S.settings.kind || 'base';
     sel.round = S.settings.round || 'fresh';
     sel.limit = S.settings.limit != null ? +S.settings.limit : 50;
     sel.order = S.settings.order || 'rand';
@@ -580,6 +710,7 @@
       b.classList.toggle('active', on);
       b.setAttribute('aria-checked', on ? 'true' : 'false');
     });
+    if ($('#set-painless-deriv')) $('#set-painless-deriv').checked = sel.painlessDeriv;
     $$('#chips-kind .chip').forEach(x => x.classList.toggle('active', x.dataset.kind === sel.kind));
     $$('#chips-round .chip').forEach(x => x.classList.toggle('active', x.dataset.round === sel.round));
     if ($('#sel-limit')) $('#sel-limit').value = String(sel.limit);
@@ -587,30 +718,25 @@
   }
 
   function renderHome() {
-    const c = counts();
-    $('#home-done').textContent = c.marked;
-    $('#home-total').textContent = '/ ' + N;
-    $('#home-bar').style.width = (c.marked / N * 100).toFixed(2) + '%';
-    $('#home-sub').textContent =
-      `熟悉 ${c.known} · 模糊 ${c.vague} · 不会 ${c.unknown} · 未学 ${c.fresh}`;
-    $('#st-known').textContent = c.known;
-    $('#st-vague').textContent = c.vague;
-    $('#st-unknown').textContent = c.unknown;
-    $('#st-fresh').textContent = c.fresh;
-
+    updateCounts();
     syncScopeFromSettings();
 
     const ps = painlessStats();
     const hintParts = [];
-    if (ps.due) hintParts.push(`待巩固 ${ps.due} 词`);
-    if (ps.fresh) hintParts.push(`未学新词 ${ps.fresh} 词`);
+    if (ps.due) hintParts.push(`待巩固大纲 ${ps.due} 词`);
+    if (ps.fresh) hintParts.push(`未学大纲 ${ps.fresh} 词`);
+    if (sel.painlessDeriv) hintParts.push('穿插关联派生词');
     $('#start-hint').textContent = hintParts.length
-      ? `${PMODE_LABEL[sel.pmode]} · ${hintParts.join(' · ')}，左右滑动轻松过词`
-      : '全部词都过了一遍，随时可以继续轻松复习';
+      ? `${PMODE_LABEL[sel.pmode]} · ${hintParts.join(' · ')}`
+      : '大纲词都过了一遍，随时可以继续轻松复习';
 
     const mn = poolFor(sel.kind, sel.round).length;
     const mHint = $('#manual-hint');
-    if (mHint) mHint.textContent = mn ? `符合条件 ${mn} 个词` : '这个范围里没有词了，换个范围试试';
+    if (mHint) {
+      mHint.textContent = mn
+        ? (sel.kind === 'all' ? `符合条件 ${mn} 个词（将按 80% 大纲 + 20% 关联派生词出题）` : `符合条件 ${mn} 个词`)
+        : '这个范围里没有词了，换个范围试试';
+    }
 
     // 继续上一轮
     const s = S.session;
@@ -632,6 +758,23 @@
     syncSettingsChanged();
     renderHome();
   });
+  if ($('#set-painless-deriv')) {
+    $('#set-painless-deriv').addEventListener('change', e => {
+      sel.painlessDeriv = e.target.checked;
+      S.settings.painlessDeriv = sel.painlessDeriv;
+      save();
+      syncSettingsChanged();
+      renderHome();
+    });
+  }
+  if ($('#deriv-bonus-card')) {
+    $('#deriv-bonus-card').addEventListener('click', () => {
+      go('list');
+      listState.filter = 'deriv';
+      $$('#chips-filter .chip').forEach(x => x.classList.toggle('active', x.dataset.filter === 'deriv'));
+      renderList(true);
+    });
+  }
   $('#chips-kind').addEventListener('click', e => {
     const b = e.target.closest('.chip'); if (!b) return;
     sel.kind = b.dataset.kind;
@@ -663,12 +806,13 @@
 
   function startPainlessSession(pmode) {
     const mode = pmode || S.settings.pmode || 'mix';
-    const ids = buildPainlessPool(mode, 50);
+    const withDeriv = !!S.settings.painlessDeriv;
+    const ids = buildPainlessPool(mode, 50, withDeriv);
     if (!ids.length) { toast('当前词库还没有可过词汇'); return; }
     S.session = {
       ids, pos: 0, results: [], visited: {},
       mode: 'painless', pmode: mode,
-      label: '无痛模式 · ' + (PMODE_LABEL[mode] || '无痛混合'),
+      label: '无痛模式 · ' + (PMODE_LABEL[mode] || '无痛混合') + (withDeriv ? '（含关联派生）' : ''),
       startedAt: Date.now()
     };
     save(true);
@@ -696,19 +840,30 @@
   const labelOf = k => ({ all: '全部词', base: '大纲词', deriv: '派生词', sense: '熟词生义' })[k] || '全部词';
   const labelOf2 = r => ({ fresh: '新词', weak: '模糊+不会', vague: '模糊', unknown: '不会', review: '重过' })[r] || r;
 
-  function startSession(pool, opt) {
-    let ids = pool.slice();
-    if (opt.order === 'seq') {
+  function orderPool(arr, order) {
+    const ids = arr.slice();
+    if (order === 'seq') {
       ids.sort((a, b) => W[a].w.toLowerCase().localeCompare(W[b].w.toLowerCase()));
-    } else if (opt.order === 'rand') {
+    } else if (order === 'rand') {
       shuffle(ids);
     } else {
-      // 先新词后已标记，各组内随机
       const fresh = shuffle(ids.filter(i => !markOf(i)));
       const rest = shuffle(ids.filter(i => markOf(i)));
-      ids = fresh.concat(rest);
+      return fresh.concat(rest);
     }
-    if (opt.limit > 0) ids = ids.slice(0, opt.limit);
+    return ids;
+  }
+
+  function startSession(pool, opt) {
+    let ids;
+    if (opt.kind === 'all') {
+      const basePool = orderPool(pool.filter(i => W[i].k === 'b'), opt.order);
+      const derivPool = orderPool(pool.filter(i => W[i].k === 'd'), opt.order);
+      ids = mixRelatedDerivs(basePool, derivPool, opt.limit, DERIV_RATIO);
+    } else {
+      ids = orderPool(pool, opt.order);
+      if (opt.limit > 0) ids = ids.slice(0, opt.limit);
+    }
     S.session = {
       ids, pos: 0, results: [], visited: {},
       mode: opt.mode || 'manual',
@@ -967,9 +1122,10 @@
     startSession(ids, { mode: 'manual', kind: 'all', round: 'weak', limit: 0, order: 'rand', label: '模糊+不会 · 再过一遍' });
   });
   $('#btn-again-fresh').addEventListener('click', () => {
-    const pool = poolFor('all', 'fresh');
+    const k = sel.kind || 'base';
+    const pool = poolFor(k, 'fresh');
     if (!pool.length) { toast('新词都过完了'); return; }
-    startSession(pool, { mode: 'manual', kind: 'all', round: 'fresh', limit: sel.limit, order: 'rand', label: '新词' });
+    startSession(pool, { mode: 'manual', kind: k, round: 'fresh', limit: sel.limit, order: 'rand', label: labelOf(k) + ' · 新词' });
   });
 
   /* ---------------- 释义渲染 ---------------- */
@@ -1119,7 +1275,8 @@
     if (reset) { listState.shown = 80; }
     const q = listState.q.trim().toLowerCase();
     let arr = [];
-    for (const i of deckSet) {
+    const sourceSet = listState.filter === 'deriv' ? derivSet : (q ? deckSet : baseSet);
+    for (const i of sourceSet) {
       const x = W[i];
       const m = markOf(i);
       if (listState.filter === 'known' && m !== 1) continue;
@@ -1414,8 +1571,8 @@
     applySettingsUI();
     const c = counts();
     $('#data-info').innerHTML =
-      `当前词库共 ${N} 个词（大纲 ${W.filter(x => x.k === 'b').length} + 派生/词形 ${W.filter(x => x.k === 'd').length}）<br>` +
-      `已学习 <b>${c.marked}</b> 个 · 最近保存：${S.updated ? new Date(S.updated).toLocaleTimeString() : '—'}`;
+      `当前词库必备大纲 ${c.total} 词 · 拓展派生 ${c.derivTotal} 词<br>` +
+      `已学大纲 <b>${c.marked}</b> 词 · 额外掌握派生 <b>${c.derivKnown}</b> 词 · 最近保存：${S.updated ? new Date(S.updated).toLocaleTimeString() : '—'}`;
     syncLoadInputs();
     syncPaint();
     davPaint();
@@ -1565,9 +1722,7 @@
     if (el) el.textContent = d.name;
     const line = document.getElementById('deck-line');
     if (line) {
-      let base = 0;
-      for (const i of deckSet) if (W[i].k === 'b') base++;
-      line.innerHTML = `当前词库 <b>${esc(d.name)}</b>　大纲 ${base} · 派生/词形 ${deckSet.size - base}`;
+      line.innerHTML = `当前词库 <b>${esc(d.name)}</b>　必备大纲 ${baseSet.size} 词 · 拓展派生 ${derivSet.size} 词`;
     }
   }
 
@@ -1797,7 +1952,7 @@
   }
 
   // 仅同步词库与过词范围偏好；外观、背景、深浅主题等设备相关设置不同步
-  const SYNC_SETTING_KEYS = ['deck', 'pmode', 'kind', 'round', 'limit', 'order', 'skipKnown'];
+  const SYNC_SETTING_KEYS = ['deck', 'pmode', 'painlessDeriv', 'kind', 'round', 'limit', 'order', 'skipKnown'];
   function pickSyncSettings(src) {
     const out = {};
     if (!src || typeof src !== 'object') return out;

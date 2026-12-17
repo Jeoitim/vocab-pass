@@ -134,10 +134,18 @@
   <section class="view" id="view-home">
     <div class="hero">
       <div class="hero-num"><span id="home-done">0</span><small id="home-total">/ 0</small></div>
-      <div class="hero-label">已过完的词</div>
+      <div class="hero-label">已过完的大纲词</div>
       <div class="bar big"><i id="home-bar"></i></div>
       <div class="hero-sub" id="home-sub">加载中…</div>
     </div>
+
+    <button class="bonus-card" id="deriv-bonus-card" type="button">
+      <div class="bonus-left">
+        <span class="bonus-title">额外掌握派生词</span>
+        <span class="bonus-sub" id="st-deriv-sub">不计入必备大纲进度，可穿插拓展考核</span>
+      </div>
+      <div class="bonus-num"><b id="st-deriv-known">0</b><small id="st-deriv-total">/ 0</small></div>
+    </button>
 
     <div class="stats" id="home-stats">
       <button class="stat" data-scope="known"><b id="st-known">0</b><span>熟悉</span></button>
@@ -166,6 +174,10 @@
           <span>先刷还没见过的词，顺带巩固旧词</span>
         </button>
       </div>
+      <label class="switch painless-deriv-switch">
+        <input type="checkbox" id="set-painless-deriv">
+        <span>穿插关联派生词作为额外考核（约占 20%）</span>
+      </label>
       <button class="btn primary big" id="btn-start">开始无痛过词</button>
       <div class="hint center" id="start-hint"></div>
 
@@ -173,10 +185,10 @@
         <summary>更多过词方式（按范围手动筛选）</summary>
         <div class="manual-box">
           <div class="chips" id="chips-kind">
-            <button class="chip active" data-kind="all">全部词</button>
-            <button class="chip" data-kind="base">仅大纲词</button>
-            <button class="chip" data-kind="deriv">仅派生词</button>
+            <button class="chip active" data-kind="base">仅大纲词</button>
+            <button class="chip" data-kind="all">全部词（含派生）</button>
             <button class="chip" data-kind="sense">仅熟词生义</button>
+            <button class="chip" data-kind="deriv">仅派生词</button>
           </div>
           <div class="chips" id="chips-round">
             <button class="chip active" data-round="fresh">新词</button>
@@ -322,12 +334,13 @@
     <div class="list-tools">
       <input id="list-search" type="search" placeholder="搜索单词 / 中文释义" autocomplete="off">
       <div class="chips scroll" id="chips-filter">
-        <button class="chip active" data-filter="all">全部</button>
+        <button class="chip active" data-filter="all">大纲全部</button>
         <button class="chip" data-filter="known">熟悉</button>
         <button class="chip" data-filter="vague">模糊</button>
         <button class="chip" data-filter="unknown">不会</button>
         <button class="chip" data-filter="fresh">未学</button>
         <button class="chip" data-filter="sense">熟词生义</button>
+        <button class="chip" data-filter="deriv">拓展派生词</button>
       </div>
     </div>
     <div class="list-info" id="list-info"></div>

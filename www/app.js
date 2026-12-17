@@ -391,6 +391,8 @@
     return out;
   }
 
+  const isPermMastered = fc => !!(fc && (fc.mute || fc.s >= 3000));
+
   function painlessStats(now) {
     const t = now || Date.now();
     let due = 0, fresh = 0, learned = 0;
@@ -401,7 +403,8 @@
         fresh++;
       } else {
         learned++;
-        if ((fc && fc.due <= t) || (!fc && (m === 2 || m === 3))) due++;
+        if (isPermMastered(fc)) continue;
+        if ((fc && (fc.due <= t || fsrsRetrievability(fc, t) < 0.85)) || (!fc && (m === 2 || m === 3))) due++;
       }
     }
     return { due, fresh, learned };
@@ -415,6 +418,7 @@
 
     for (const i of idSet) {
       const fc = S.fsrs[i];
+      if (isPermMastered(fc)) continue;
       const m = markOf(i);
       if (!fc && !m) {
         freshList.push(i);
@@ -718,13 +722,13 @@
     if (bar) bar.style.width = (c.total ? (c.marked / c.total * 100) : 0).toFixed(2) + '%';
     const sub = document.getElementById('home-sub');
     if (sub) sub.textContent = `熟悉 ${c.known} · 认识 ${c.vague} · 困难 ${c.unknown} · 未学 ${c.fresh}`;
-    set('st-deriv-known', c.derivKnown);
+    set('st-deriv-known', c.derivMarked);
     set('st-deriv-total', '/ ' + c.derivTotal);
     const dSub = document.getElementById('st-deriv-sub');
     if (dSub) {
       dSub.textContent = c.derivMarked
-        ? `已额外过 ${c.derivMarked} 词（认识 ${c.derivVague} · 困难 ${c.derivUnknown}），点击查看`
-        : '不计入必备大纲进度，可穿插拓展考核';
+        ? '已计入额外掌握派生词，点击查看拓展词表'
+        : '不计入必备大纲进度，点击查看拓展词表';
     }
     const bonusCard = document.getElementById('deriv-bonus-card');
     if (bonusCard) bonusCard.hidden = c.derivTotal === 0;
@@ -967,7 +971,8 @@
     const i = s.ids[s.pos];
     const x = W[i];
     const card = $('#card');
-    card.classList.remove('revealed', 'swiping');
+    closeCardMenu();
+    card.classList.remove('revealed', 'swiping', 'dissolving');
     card.style.transform = '';
     card.style.opacity = '';
     document.getElementById('card-detail').hidden = true;
@@ -1150,11 +1155,274 @@
     if (typeof syncSchedulePush === 'function') syncSchedulePush(true);
   }
 
+  /* ---------------- 卡片左上角菜单：永久熟识（粒子消散）& 手动记忆曲线校准 ---------------- */
+  function closeCardMenu() {
+    const m = $('#card-menu');
+    const b = $('#card-menu-btn');
+    if (m) m.hidden = true;
+    if (b) b.setAttribute('aria-expanded', 'false');
+  }
+  if ($('#card-menu-btn')) {
+    $('#card-menu-btn').addEventListener('click', e => {
+      e.stopPropagation();
+      const m = $('#card-menu');
+      const open = m.hidden;
+      m.hidden = !open;
+      $('#card-menu-btn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#card-menu-wrap')) closeCardMenu();
+  });
+
+  // 1. 已经熟识，不再复习（确认弹窗 + 粒子消散动画）
+  let masterPendingIdx = -1;
+  function openMasterModal() {
+    const s = S.session;
+    if (!s || s.pos >= s.ids.length) return;
+    masterPendingIdx = s.ids[s.pos];
+    closeCardMenu();
+    if ($('#master-word')) $('#master-word').textContent = W[masterPendingIdx].w;
+    const modal = $('#master-modal');
+    if (modal) { modal.classList.add('show'); modal.setAttribute('aria-hidden', 'false'); }
+  }
+  function closeMasterModal() {
+    masterPendingIdx = -1;
+    const modal = $('#master-modal');
+    if (modal) { modal.classList.remove('show'); modal.setAttribute('aria-hidden', 'true'); }
+  }
+  function spawnDissolveParticles(cardEl) {
+    const rect = cardEl.getBoundingClientRect();
+    if (!rect || rect.width < 20 || rect.height < 20) return false;
+    const colors = ['#34d07d', '#5a95ff', '#82b4ff', '#a78bfa', '#f5b43b'];
+    const nodes = [];
+    for (let k = 0; k < 30; k++) {
+      const p = document.createElement('span');
+      p.className = 'card-particle';
+      const sz = 4 + Math.random() * 6;
+      const px = rect.left + Math.random() * rect.width;
+      const py = rect.top + Math.random() * rect.height;
+      const dx = (Math.random() - 0.5) * 140;
+      const dy = -30 - Math.random() * 110;
+      p.style.width = sz + 'px';
+      p.style.height = sz + 'px';
+      p.style.left = px + 'px';
+      p.style.top = py + 'px';
+      p.style.background = colors[k % colors.length];
+      p.style.color = colors[k % colors.length];
+      p.style.setProperty('--dx', dx.toFixed(1) + 'px');
+      p.style.setProperty('--dy', dy.toFixed(1) + 'px');
+      document.body.appendChild(p);
+      nodes.push(p);
+    }
+    setTimeout(() => nodes.forEach(n => n.remove()), 580);
+    return true;
+  }
+  function confirmPermMaster() {
+    const s = S.session;
+    const i = masterPendingIdx;
+    closeMasterModal();
+    if (!s || i < 0 || s.pos >= s.ids.length || s.ids[s.pos] !== i) return;
+    const now = Date.now();
+    const prev = markOf(i);
+    const prevF = S.fsrs[i];
+    S.fsrs[i] = {
+      s: 3650, d: 1.0, due: now + 3650 * DAY_MS, last: now,
+      reps: Math.max((prevF && prevF.reps) || 0, 15), lapses: 0, st: 2, mute: 1
+    };
+    setMark(i, 1);
+    s.visited = s.visited || {};
+    const rec = { i, mark: 1, prev, muted: true };
+    if (!s.visited[s.pos]) {
+      s.visited[s.pos] = rec;
+      s.results.push(rec);
+    }
+    // 如果该词在后续被轻度复现排队过，一并移出本轮剩余队列
+    for (let j = s.ids.length - 1; j > s.pos; j--) {
+      if (s.ids[j] === i) s.ids.splice(j, 1);
+    }
+    updateCounts();
+    save(true);
+    toast('已将「' + W[i].w + '」标为熟识，后续不再复习');
+
+    const card = $('#card');
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const hasVisual = !reduced && spawnDissolveParticles(card);
+    const advance = () => {
+      card.classList.remove('dissolving');
+      s.pos++;
+      save(true);
+      if (s.pos >= s.ids.length) finishSession(); else renderCard();
+    };
+    if (hasVisual) {
+      card.classList.add('dissolving');
+      setTimeout(advance, 440);
+    } else {
+      advance();
+    }
+  }
+  if ($('#btn-card-master')) $('#btn-card-master').addEventListener('click', openMasterModal);
+  if ($('#master-mask')) $('#master-mask').addEventListener('click', closeMasterModal);
+  if ($('#master-close')) $('#master-close').addEventListener('click', closeMasterModal);
+  if ($('#master-cancel')) $('#master-cancel').addEventListener('click', closeMasterModal);
+  if ($('#master-confirm')) $('#master-confirm').addEventListener('click', confirmPermMaster);
+
+  // 2. 手动调整熟悉程度（记忆曲线与艾宾浩斯曲线实时对比）
+  let curveIdx = -1;
+  let curveLogs = [];
+  const CURVE_DAYS = 21;
+  const CURVE_MIN_S = 0.4;
+  const CURVE_MAX_S = 60;
+
+  function sliderToStability(val) {
+    const v = fsrsClamp(+val, 0, 100);
+    return fsrsRound2(CURVE_MAX_S * Math.pow(CURVE_MIN_S / CURVE_MAX_S, v / 100));
+  }
+  function stabilityToSlider(s) {
+    const sc = fsrsClamp(s || 2.5, CURVE_MIN_S, CURVE_MAX_S);
+    return Math.round(fsrsClamp(100 * Math.log(sc / CURVE_MAX_S) / Math.log(CURVE_MIN_S / CURVE_MAX_S), 0, 100));
+  }
+  function formatCurveTime(ts) {
+    const d = new Date(ts);
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+  function renderCurveChart(s) {
+    const x0 = 38, x1 = 330, y0 = 14, y1 = 148;
+    const w = x1 - x0, h = y1 - y0;
+    const grid = $('#curve-grid');
+    if (grid && !grid.childNodes.length) {
+      const lines = [];
+      for (let pct = 0; pct <= 100; pct += 20) {
+        const y = (y1 - (pct / 100) * h).toFixed(1);
+        lines.push(`<text x="32" y="${(+y + 3.5).toFixed(1)}" text-anchor="end">${pct}%</text>`);
+        lines.push(`<line x1="${x0}" y1="${y}" x2="${x1}" y2="${y}"/>`);
+      }
+      grid.innerHTML = lines.join('');
+    }
+    const steps = 42;
+    let ebbD = '', mainD = '';
+    for (let k = 0; k <= steps; k++) {
+      const t = (k / steps) * CURVE_DAYS;
+      const x = (x0 + (k / steps) * w).toFixed(1);
+      // 艾宾浩斯经典快速遗忘基线
+      const rEbb = 0.02 + 0.98 * Math.exp(-t / 1.1);
+      const yEbb = (y1 - rEbb * h).toFixed(1);
+      ebbD += (k === 0 ? 'M' : 'L') + x + ' ' + yEbb;
+
+      // 无痛记忆曲线 R(t, S)
+      const rMain = Math.pow(1 + FSRS_FACTOR * t / Math.max(0.2, s), FSRS_DECAY);
+      const yMain = (y1 - rMain * h).toFixed(1);
+      mainD += (k === 0 ? 'M' : 'L') + x + ' ' + yMain;
+    }
+    if ($('#curve-ebb-path')) $('#curve-ebb-path').setAttribute('d', ebbD);
+    if ($('#curve-main-path')) $('#curve-main-path').setAttribute('d', mainD);
+    if ($('#curve-area-path')) $('#curve-area-path').setAttribute('d', mainD + `L${x1} ${y1}L${x0} ${y1}Z`);
+  }
+  function paintCurveUI(val) {
+    const s = sliderToStability(val);
+    renderCurveChart(s);
+    const fc = S.fsrs[curveIdx];
+    const reps = (fc && fc.reps) || 0;
+    const dueDays = s < 0.9 ? 0 : Math.max(1, Math.round(s / FSRS_FACTOR * (Math.pow(FSRS_RETENTION, 1 / FSRS_DECAY) - 1)));
+    const newMark = s < 0.9 ? 3 : (s >= 4.0 ? 1 : 2);
+    if ($('#curve-reps-pill')) $('#curve-reps-pill').textContent = `已学 ${reps} 次`;
+    if ($('#curve-due-pill')) $('#curve-due-pill').textContent = dueDays === 0 ? '10 分钟后复习' : `${dueDays} 天后复习`;
+    if ($('#curve-state-pill')) $('#curve-state-pill').textContent = MARK[newMark];
+    return { s, dueDays, newMark };
+  }
+  function renderCurveLog() {
+    const el = $('#curve-log');
+    if (!el) return;
+    el.innerHTML = curveLogs.slice(0, 3).map(row =>
+      `<div class="curve-log-row"><span class="curve-log-time">${esc(row.time)}</span><span>${esc(row.text)}</span></div>`
+    ).join('') || '<div class="hint">拖动上方滑块即可实时校准该词的熟悉程度</div>';
+  }
+  function openCurveModal() {
+    const s = S.session;
+    if (!s || s.pos >= s.ids.length) return;
+    curveIdx = s.ids[s.pos];
+    closeCardMenu();
+    const x = W[curveIdx];
+    const fc = S.fsrs[curveIdx];
+    const curS = (fc && fc.s) ? Math.min(CURVE_MAX_S, fc.s) : (markOf(curveIdx) === 1 ? 10 : markOf(curveIdx) === 3 ? 0.5 : 2.5);
+    const sliderVal = stabilityToSlider(curS);
+    if ($('#curve-word-sub')) $('#curve-word-sub').textContent = x.w + (x.p ? '  ' + x.p : '');
+    if ($('#curve-slider')) $('#curve-slider').value = String(sliderVal);
+
+    curveLogs = [];
+    if (fc && fc.last) {
+      curveLogs.push({ time: formatCurveTime(fc.last), text: `上次学习 · 当前状态「${MARK[markOf(curveIdx)] || '未学'}」` });
+    }
+    const dwellSec = Math.max(0.1, ((Date.now() - (cardTrack.shownAt || Date.now())) / 1000)).toFixed(1);
+    curveLogs.unshift({ time: formatCurveTime(Date.now()), text: `本次停留 ${dwellSec} 秒` });
+
+    paintCurveUI(sliderVal);
+    renderCurveLog();
+    const modal = $('#curve-modal');
+    if (modal) { modal.classList.add('show'); modal.setAttribute('aria-hidden', 'false'); }
+  }
+  function closeCurveModal() {
+    curveIdx = -1;
+    const modal = $('#curve-modal');
+    if (modal) { modal.classList.remove('show'); modal.setAttribute('aria-hidden', 'true'); }
+  }
+  function applyCurveCalibration(val) {
+    if (curveIdx < 0) return;
+    const { s, dueDays, newMark } = paintCurveUI(val);
+    const now = Date.now();
+    const prev = S.fsrs[curveIdx];
+    const d = fsrsRound2(1.5 + (+val / 100) * 7.0);
+    const reps = Math.max((prev && prev.reps) || 0, newMark === 1 ? 2 : 1);
+    const due = dueDays === 0 ? (now + 10 * 60000) : (now + dueDays * DAY_MS);
+    S.fsrs[curveIdx] = {
+      s, d, due, last: now, reps,
+      lapses: (prev && prev.lapses) || (newMark === 3 ? 1 : 0),
+      st: newMark === 3 ? 3 : 2,
+      mute: 0
+    };
+    setMark(curveIdx, newMark);
+    // 同步当前卡片顶部状态徽标
+    const ses = S.session;
+    if (ses && ses.ids[ses.pos] === curveIdx) {
+      ses.visited = ses.visited || {};
+      const rec = { i: curveIdx, mark: newMark, prev: markOf(curveIdx), calibrated: true };
+      if (!ses.visited[ses.pos]) {
+        ses.visited[ses.pos] = rec;
+        ses.results.push(rec);
+      } else {
+        ses.visited[ses.pos].mark = newMark;
+      }
+      const x = W[curveIdx];
+      const badges = [];
+      if (x.k === 'd') badges.push('<span class="badge deriv">派生·词形</span>');
+      if (x.y) badges.push('<span class="badge rare">含熟词生义</span>');
+      badges.push(`<span class="badge st-${MARK_CLS[newMark]}">${MARK[newMark]}</span>`);
+      if ($('#card-badges')) $('#card-badges').innerHTML = badges.join('');
+    }
+    updateCounts();
+    save(true);
+    if (!curveLogs.length || curveLogs[0].text !== '手动校准熟悉度') {
+      curveLogs.unshift({ time: formatCurveTime(now), text: '手动校准熟悉度' });
+    } else {
+      curveLogs[0].time = formatCurveTime(now);
+    }
+    if ($('#curve-reps-pill')) $('#curve-reps-pill').textContent = `已学 ${reps} 次`;
+    renderCurveLog();
+  }
+  if ($('#btn-card-curve')) $('#btn-card-curve').addEventListener('click', openCurveModal);
+  if ($('#curve-mask')) $('#curve-mask').addEventListener('click', closeCurveModal);
+  if ($('#curve-close')) $('#curve-close').addEventListener('click', closeCurveModal);
+  if ($('#curve-slider')) {
+    $('#curve-slider').addEventListener('input', e => paintCurveUI(e.target.value));
+    $('#curve-slider').addEventListener('change', e => applyCurveCalibration(e.target.value));
+  }
+
   // 左右滑动切换单词（支持触摸与鼠标拖拽）
   let swipeState = null;
   let justSwiped = false;
   function onSwipeStart(x, y, target) {
-    if (target && target.closest('button, a, input')) return;
+    if (target && target.closest('button, a, input, #card-menu-wrap')) return;
     swipeState = { x0: x, y0: y, dx: 0, locked: false, horizontal: false };
   }
   function onSwipeMove(x, y) {
@@ -1206,7 +1474,7 @@
 
   $('#card').addEventListener('click', e => {
     if (justSwiped) return;
-    if (e.target.closest('button')) return;
+    if (e.target.closest('button, #card-menu-wrap')) return;
     revealCard();
   });
   $('#btn-prev').addEventListener('click', painlessPrev);
@@ -1693,7 +1961,7 @@
     const c = counts();
     $('#data-info').innerHTML =
       `当前词库必备大纲 ${c.total} 词 · 拓展派生 ${c.derivTotal} 词<br>` +
-      `已学大纲 <b>${c.marked}</b> 词 · 额外掌握派生 <b>${c.derivKnown}</b> 词 · 最近保存：${S.updated ? new Date(S.updated).toLocaleTimeString() : '—'}`;
+      `已学大纲 <b>${c.marked}</b> 词 · 额外过完派生 <b>${c.derivMarked}</b> 词 · 最近保存：${S.updated ? new Date(S.updated).toLocaleTimeString() : '—'}`;
     syncLoadInputs();
     syncPaint();
     davPaint();
@@ -2110,11 +2378,13 @@
       const dueDeltaHr = dv.getUint16(off + 7, false);
       const flags = dv.getUint8(off + 9);
       const last = FSRS_EPOCH_MS + lastHr2 * 7200000;
-      const due = last + (dueDeltaHr === 0 ? 10 * 60000 : dueDeltaHr * 3600000);
       const reps = (flags >> 4) & 15;
       const lapses = (flags >> 2) & 3;
       const st = flags & 3;
+      const mute = (s >= 3000 && reps === 15) ? 1 : 0;
+      const due = mute ? (last + 3650 * DAY_MS) : (last + (dueDeltaHr === 0 ? 10 * 60000 : dueDeltaHr * 3600000));
       out[idx] = { s, d, due, last, reps, lapses, st };
+      if (mute) out[idx].mute = 1;
     }
     return out;
   }
@@ -2538,7 +2808,14 @@
 
   /* ---------------- 键盘 ---------------- */
   document.addEventListener('keydown', e => {
-    if (panorama.open || (e.target.matches('#desk-preview, .study-actions button') && [' ', 'Enter'].includes(e.key))) return;
+    if (e.key === 'Escape') {
+      if ($('#curve-modal') && $('#curve-modal').classList.contains('show')) { closeCurveModal(); return; }
+      if ($('#master-modal') && $('#master-modal').classList.contains('show')) { closeMasterModal(); return; }
+      closeCardMenu();
+    }
+    if (($('#curve-modal') && $('#curve-modal').classList.contains('show')) ||
+        ($('#master-modal') && $('#master-modal').classList.contains('show'))) return;
+    if (panorama.open || (e.target.matches('#desk-preview, .study-actions button, #card-menu-wrap button') && [' ', 'Enter'].includes(e.key))) return;
     if (e.target.matches('input,textarea,select')) return;
     if (curView !== 'study') {
       if (e.key === ' ' && curView === 'home') { e.preventDefault(); $('#btn-start').click(); }

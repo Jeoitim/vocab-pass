@@ -232,6 +232,61 @@ function swipeCard(el, startX, endX) {
   $('#markbar .vague').click();
   assert(!$('#study-done').hidden && pose() === 'book' && !$('#done-stats div:nth-child(4)'), '复习完成后刷新总结，清除上一轮跳过数');
 
+  // 9. 卡片左上角三点菜单：手动调整记忆曲线 & 已经熟识不再复习 & 派生词直接计入额外计数
+  $('#btn-quit').click();
+  $('#set-painless-deriv').checked = true;
+  $('#set-painless-deriv').dispatchEvent(new w.Event('change', { bubbles: true }));
+  $('#inp-painless-limit').value = '20';
+  $('#inp-painless-limit').dispatchEvent(new w.Event('change', { bubbles: true }));
+  $('#btn-start').click();
+  const sBeforeMenu = session();
+  const firstId = sBeforeMenu.ids[0];
+  const firstWord = $('#card-word').textContent;
+
+  // 打开三点菜单不应误触翻卡
+  $('#card-menu-btn').click();
+  assert(!$('#card-menu').hidden && $('#card-detail').hidden, '点击卡片左上角三点菜单展开选项，不误触翻卡');
+
+  // 打开记忆曲线对比弹窗并拖动滑块至熟悉侧（val=10）
+  $('#btn-card-curve').click();
+  assert($('#curve-modal').classList.contains('show'), '点击调整熟悉程度打开记忆曲线对比气泡');
+  assert($('#curve-ebb-path').getAttribute('d').startsWith('M') && $('#curve-main-path').getAttribute('d').startsWith('M'), '绘制无痛记忆曲线与艾宾浩斯对比曲线');
+  $('#curve-slider').value = '10';
+  $('#curve-slider').dispatchEvent(new w.Event('input', { bubbles: true }));
+  $('#curve-slider').dispatchEvent(new w.Event('change', { bubbles: true }));
+  assert($('#curve-state-pill').textContent.trim() === '熟悉', '拖动滑块至熟悉侧实时更新状态为熟悉');
+  assert($('#curve-log').textContent.includes('手动校准熟悉度'), '曲线弹窗记录手动校准熟悉度');
+  let stCurve = JSON.parse(w.localStorage.getItem('kv.state.v2'));
+  assert(stCurve.marks[firstId] === 1 && stCurve.fsrs[firstId].s > 20, '手动校准熟悉度立即写入 FSRS 稳定性与熟悉标记');
+  $('#curve-close').click();
+  assert(!$('#curve-modal').classList.contains('show'), '关闭记忆曲线弹窗');
+
+  // 点击「已经熟识，不再复习」→ 确认弹窗 → 卡片消失并进入下一张，且不再出现在后续无痛复习中
+  $('#btn-next').click();
+  const secondId = session().ids[session().pos];
+  const secondWord = $('#card-word').textContent;
+  $('#card-menu-btn').click();
+  $('#btn-card-master').click();
+  assert($('#master-modal').classList.contains('show') && $('#master-word').textContent === secondWord, '点击已经熟识弹出确认窗口');
+  $('#master-confirm').click();
+  assert(!$('#master-modal').classList.contains('show'), '确认后关闭弹窗');
+  assert($('#card-word').textContent !== secondWord, '永久熟识后当前卡片消散并切换至下一张');
+  const stMaster = JSON.parse(w.localStorage.getItem('kv.state.v2'));
+  assert(stMaster.marks[secondId] === 1 && stMaster.fsrs[secondId].mute === 1, '永久熟识词进入熟悉列表并标记不再复习');
+
+  // 滑过一个派生词后，额外掌握派生词卡片直接计入数量，不显示认识/困难细分
+  const curIds = session().ids;
+  const derivPos = curIds.findIndex((id, idx) => idx >= session().pos && w.KV_WORDS[id].k === 'd');
+  while (session().pos <= derivPos) $('#btn-next').click();
+  $('#btn-quit').click();
+  assert(+$('#st-deriv-known').textContent >= 1, '过完的派生词直接计入额外掌握派生词卡片计数');
+  assert(!$('#st-deriv-sub').textContent.includes('认识') && !$('#st-deriv-sub').textContent.includes('困难'), '额外掌握派生词卡片不显示认识/困难细分');
+
+  // 再次进入优先复习：永久熟识的 secondId 不应再出现
+  $('#chips-painless .pmode[data-pmode="review"]').click();
+  $('#btn-start').click();
+  assert(!session().ids.includes(secondId), '已永久熟识的词在后续无痛复习中不再出现');
+
   assert(errs.length === 0, '无 JS 运行时错误' + (errs.length ? '：' + errs[0] : ''));
   console.log(fails ? `\n${fails} 项失败` : '\n无痛模式与 FSRS 测试全部通过');
   process.exit(fails ? 1 : 0);

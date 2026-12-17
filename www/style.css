@@ -396,6 +396,7 @@ main{position:relative;z-index:2;max-width:720px;margin:0 auto;padding:16px 14px
   background:var(--card2);border:1px solid var(--line2);border-radius:11px;
   padding:10px 15px;font-size:14px;cursor:pointer;transition:.15s;
   display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  text-decoration:none;color:var(--txt);
 }
 .btn:hover{border-color:var(--accent);color:var(--txt)}
 .btn:active{transform:scale(.98)}
@@ -817,6 +818,12 @@ kbd{
 .limit-field{flex:0 0 auto;gap:6px;font-size:12.5px}
 .limit-field input[type=number]{width:66px;flex:none;text-align:center;padding:6px 8px;font-variant-numeric:tabular-nums}
 .painless-deriv-switch{margin:0;padding:4px 0;font-size:12.5px}
+.about-meta{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  gap:10px 14px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line);
+}
+.about-copy{flex:1;min-width:200px}
+.github-btn{flex:none;font-weight:500}
 .bonus-card{
   width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;
   text-align:left;padding:11px 15px;margin-bottom:12px;cursor:pointer;

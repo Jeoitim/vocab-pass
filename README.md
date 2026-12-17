@@ -24,14 +24,25 @@ build_single.py      打包单文件版 + 部署目录
 test/                jsdom 功能测试与性能基准
 ```
 
-## 构建
+## 构建与部署
 
 ```bash
 python3 build_data3.py     # 生成 www/data.js 与 www/decks/*.js
 python3 build_single.py    # 生成 dist/VocabPass.html 与 dist/site/
-node test/run2.js          # 功能测试
-node test/perf.js          # 数据加载性能
+node test/run2.js          # 词库与过词功能测试
+node test/sync_and_theme.js # 云同步、图床背景与自适应主题测试
 ```
+
+### Cloudflare Pages + D1 云同步部署
+
+1. 将仓库接入 Cloudflare Pages，构建输出目录设为 `dist/site`（Cloudflare 会自动部署根目录的 `functions/api/`）。
+2. 创建 D1 数据库并建表：
+   ```bash
+   npx wrangler d1 create vocab-pass-db
+   npx wrangler d1 execute vocab-pass-db --remote --file=./schema.sql
+   ```
+3. 在 Cloudflare Pages 项目 **Settings → Functions → D1 database bindings** 中，添加绑定变量名 `DB` 指向 `vocab-pass-db`（或填写 `wrangler.toml` 后用 `npx wrangler pages deploy`）。
+4. 完成后即可使用 `/api/sync`（D1 主力同步）、`/api/dav`（坚果云可选冷备份反代）与 `/api/bing`（必应每日壁纸）。
 
 ## 义项归类逻辑
 

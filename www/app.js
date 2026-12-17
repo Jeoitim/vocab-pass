@@ -36,7 +36,7 @@
     session: null,             // {ids,pos,results,label,kind,round,startedAt}
     settings: {
       phon: true, autoSpeak: false, hideEx: false, skipKnown: true,
-      font: 22, theme: 'dark', deck: 'kaoyan'
+      font: 22, theme: 'auto', bg: 'desk', deskTod: 'auto', deck: 'kaoyan'
     },
     updated: 0
   };
@@ -155,6 +155,11 @@
     saveTimer = setTimeout(doSave, 220);
   }
   const markOf = i => S.marks[i] || 0;
+  function setMark(i, val) {
+    const v = val ? (+val) : 0;
+    if (v === 0) delete S.marks[i]; else S.marks[i] = v;
+    if (typeof syncMarkChanged === 'function') syncMarkChanged(i, v);
+  }
 
   /* ---------------- 工具 ---------------- */
   const $ = s => document.querySelector(s);
@@ -174,11 +179,126 @@
     toastT = setTimeout(() => el.classList.remove('show'), action ? 4200 : 1900);
   }
 
-  function syncTheme() {
-    document.documentElement.dataset.theme = S.settings.theme === 'light' ? 'light' : 'dark';
-    document.documentElement.style.setProperty('--fs', S.settings.font + 'px');
+  /* ---------------- 外观、背景与自适应主题 ---------------- */
+  const sysDarkMQ = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  let bgSeed = Date.now();
+  let bingIdx = 0;
+  let lastBgKey = '';
+  const TOD_LABEL = { dawn: '清晨 · 晨曦', day: '白天 · 晴光', sunset: '黄昏 · 暮霞', night: '夜晚 · 暖灯' };
+
+  function computeDeskTod(d) {
+    const now = d || new Date();
+    const h = now.getHours() + now.getMinutes() / 60;
+    if (h >= 5.5 && h < 8.5) return 'dawn';
+    if (h >= 8.5 && h < 16.5) return 'day';
+    if (h >= 16.5 && h < 19.0) return 'sunset';
+    return 'night';
+  }
+
+  function activeDeskTod() {
+    const pref = S.settings.deskTod || 'auto';
+    return pref === 'auto' ? computeDeskTod() : pref;
+  }
+
+  function resolveTheme() {
+    const pref = S.settings.theme || 'auto';
+    if (pref === 'light' || pref === 'dark') return pref;
+    const bg = S.settings.bg || 'desk';
+    if (bg === 'desk') {
+      const tod = activeDeskTod();
+      return (tod === 'dawn' || tod === 'day') ? 'light' : 'dark';
+    }
+    // 无背景或普通图床背景：默认跟随系统深浅模式
+    return (sysDarkMQ && sysDarkMQ.matches) ? 'dark' : 'light';
+  }
+
+  function loadPhotoBg(bg, force) {
+    const el = $('#bg-photo');
+    if (!el) return;
+    const key = bg + ':' + (bg === 'bing' ? bingIdx : bgSeed);
+    if (!force && lastBgKey === key && el.classList.contains('ready')) return;
+    lastBgKey = key;
+
+    const isFile = location.protocol === 'file:';
+    const primaryUrl = bg === 'acg'
+      ? `https://www.loliapi.com/acg/?r=${bgSeed}`
+      : (isFile
+        ? `https://bing.img.run/1920x1080.php?r=${bingIdx}`
+        : `/api/bing?idx=${bingIdx}`);
+    const fallbackUrl = bg === 'bing' ? 'https://bing.img.run/1920x1080.php' : '';
+
+    const applyImg = (url, canFallback) => {
+      const img = new Image();
+      img.onload = () => {
+        if ((S.settings.bg || 'desk') !== bg) return;
+        el.style.backgroundImage = `url("${url}")`;
+        el.classList.add('ready');
+      };
+      img.onerror = () => {
+        if (canFallback && fallbackUrl) {
+          applyImg(fallbackUrl, false);
+        } else {
+          el.classList.remove('ready');
+        }
+      };
+      img.src = url;
+    };
+    applyImg(primaryUrl, true);
+  }
+
+  function syncTheme(forceBg) {
+    const bg = S.settings.bg || 'desk';
+    const tod = activeDeskTod();
+    const effTheme = resolveTheme();
+
+    document.documentElement.dataset.theme = effTheme;
+    document.documentElement.style.setProperty('--fs', (S.settings.font || 22) + 'px');
+    document.body.dataset.bg = bg;
+    document.body.dataset.tod = tod;
+
     const meta = document.querySelector('meta[name=theme-color]');
-    if (meta) meta.content = S.settings.theme === 'light' ? '#f5f6fa' : '#0f1117';
+    if (meta) meta.content = effTheme === 'light' ? '#eef2f9' : '#0c101b';
+
+    if (bg === 'acg' || bg === 'bing') {
+      loadPhotoBg(bg, !!forceBg);
+    } else {
+      const el = $('#bg-photo');
+      if (el) el.classList.remove('ready');
+    }
+
+    // 同步设置页背景/主题提示
+    const bgStatus = $('#bg-status');
+    if (bgStatus) {
+      const names = { desk: '动态书桌 · ' + TOD_LABEL[tod], acg: '二次元图床', bing: '必应每日壁纸', none: '纯色极简' };
+      bgStatus.textContent = names[bg] || '动态书桌';
+    }
+    const todRow = $('#desk-tod-row');
+    if (todRow) todRow.hidden = bg !== 'desk';
+    const photoRow = $('#bg-photo-row');
+    if (photoRow) photoRow.hidden = !(bg === 'acg' || bg === 'bing');
+    const srcHint = $('#bg-source-hint');
+    if (srcHint) {
+      srcHint.textContent = bg === 'acg'
+        ? '来源：loliapi.com 二次元图床（已自动增强毛玻璃对比度）'
+        : (bg === 'bing' ? `来源：微软必应每日壁纸（第 ${bingIdx + 1} 天）` : '');
+    }
+    const autoHint = $('#theme-auto-hint');
+    if (autoHint) {
+      const modeTxt = effTheme === 'light' ? '浅色' : '深色';
+      if ((S.settings.theme || 'auto') === 'auto') {
+        autoHint.textContent = bg === 'desk'
+          ? `当前为自动模式：动态书桌「${TOD_LABEL[tod]}」已匹配${modeTxt}主题`
+          : `当前为自动模式：已跟随系统外观（${modeTxt}）`;
+      } else {
+        autoHint.textContent = `当前已手动锁定为${modeTxt}主题`;
+      }
+    }
+  }
+
+  if (sysDarkMQ) {
+    const onSysChange = () => { if ((S.settings.theme || 'auto') === 'auto') syncTheme(); };
+    if (sysDarkMQ.addEventListener) sysDarkMQ.addEventListener('change', onSysChange);
+    else if (sysDarkMQ.addListener) sysDarkMQ.addListener(onSysChange);
   }
 
   function shuffle(a) {
@@ -389,7 +509,7 @@
     const i = s.ids[s.pos];
     const prev = markOf(i);
     s.results.push({ i, mark: n, prev });
-    if (n === 0) delete S.marks[i]; else S.marks[i] = n;
+    setMark(i, n);
     s.pos++;
     save(true);
     updateCounts();
@@ -400,7 +520,7 @@
     const s = S.session;
     if (!s || !s.results.length) { toast('没有可撤销的'); return; }
     const r = s.results.pop();
-    if (r.prev) S.marks[r.i] = r.prev; else delete S.marks[r.i];
+    setMark(r.i, r.prev || 0);
     s.pos = Math.max(0, s.pos - 1);
     save(true);
     $('#study-done').hidden = true;
@@ -429,6 +549,7 @@
     // 本轮结束后保留一个标记，让「继续」不再提示
     S.session = Object.assign({}, s, { done: true });
     save(true);
+    if (typeof syncSchedulePush === 'function') syncSchedulePush(true);
   }
 
   $('#card').addEventListener('click', e => {
@@ -445,7 +566,7 @@
   $('#btn-quit').addEventListener('click', () => {
     if (!S.session) return;
     if (S.session.pos >= S.session.ids.length) { go('home'); return; }
-    S.session = null; save(true); go('home'); toast('已结束本轮（标记已保存）');
+    S.session = null; save(true); if (typeof syncSchedulePush === 'function') syncSchedulePush(true); go('home'); toast('已结束本轮（标记已保存）');
   });
   $('#btn-back-home').addEventListener('click', () => { go('home'); });
   $('#btn-again-weak').addEventListener('click', () => {
@@ -671,7 +792,7 @@
       e.stopPropagation();
       const m = +btn.dataset.m;
       const cur = markOf(i);
-      if (cur === m) delete S.marks[i]; else S.marks[i] = m;
+      setMark(i, cur === m ? 0 : m);
       save();
       renderList(false);
       return;
@@ -716,7 +837,7 @@
       modalEl.querySelector('.modal-foot').addEventListener('click', ev => {
         const b = ev.target.closest('.mark'); if (!b) return;
         const cur = markOf(+modalEl.dataset.i), m = +b.dataset.m;
-        if (cur === m) delete S.marks[+modalEl.dataset.i]; else S.marks[+modalEl.dataset.i] = m;
+        setMark(+modalEl.dataset.i, cur === m ? 0 : m);
         save(); closeWord(); renderList(false); renderHome();
         toast(MARK[m] + '：' + W[+modalEl.dataset.i].w);
       });
@@ -898,13 +1019,7 @@
 
   /* ---------------- 设置 ---------------- */
   function renderSettings() {
-    const st = S.settings;
-    $('#set-phon').checked = st.phon;
-    $('#set-auto-speak').checked = st.autoSpeak;
-    $('#set-hide-ex').checked = st.hideEx;
-    $('#set-hide-known').checked = st.skipKnown;
-    $('#set-font').value = st.font;
-    $('#set-theme').value = st.theme;
+    applySettingsUI();
     const c = counts();
     let used = 0;
     try { used = (localStorage.getItem(LS_KEY) || '').length; } catch (e) { used = 0; }
@@ -915,14 +1030,37 @@
       `最后保存：${S.updated ? new Date(S.updated).toLocaleTimeString() : '—'}　` +
       `<span style="color:${storageStatus.idb ? 'var(--good)' : 'var(--dim)'}">IndexedDB ${storageStatus.idb ? '已启用' : '不可用'}</span>`;
     updateStorageBadge();
+    syncLoadInputs();
+    syncPaint();
     davPaint();
   }
-  $('#set-phon').addEventListener('change', e => { S.settings.phon = e.target.checked; save(true); if (curView === 'study') renderCard(); });
-  $('#set-auto-speak').addEventListener('change', e => { S.settings.autoSpeak = e.target.checked; save(true); });
-  $('#set-hide-ex').addEventListener('change', e => { S.settings.hideEx = e.target.checked; save(true); });
-  $('#set-hide-known').addEventListener('change', e => { S.settings.skipKnown = e.target.checked; save(true); renderHome(); });
-  $('#set-font').addEventListener('input', e => { S.settings.font = +e.target.value; syncTheme(); save(); });
-  $('#set-theme').addEventListener('change', e => { S.settings.theme = e.target.value; syncTheme(); save(true); });
+  $('#set-phon').addEventListener('change', e => { S.settings.phon = e.target.checked; save(true); syncSettingsChanged(); if (curView === 'study') renderCard(); });
+  $('#set-auto-speak').addEventListener('change', e => { S.settings.autoSpeak = e.target.checked; save(true); syncSettingsChanged(); });
+  $('#set-hide-ex').addEventListener('change', e => { S.settings.hideEx = e.target.checked; save(true); syncSettingsChanged(); });
+  $('#set-hide-known').addEventListener('change', e => { S.settings.skipKnown = e.target.checked; save(true); syncSettingsChanged(); renderHome(); });
+  $('#set-font').addEventListener('input', e => { S.settings.font = +e.target.value; syncTheme(); save(); syncSettingsChanged(); });
+  $('#set-theme').addEventListener('change', e => { S.settings.theme = e.target.value; syncTheme(); save(true); syncSettingsChanged(); });
+  $('#chips-bg').addEventListener('click', e => {
+    const b = e.target.closest('.chip');
+    if (!b) return;
+    S.settings.bg = b.dataset.bg;
+    applySettingsUI();
+    syncTheme(true);
+    save(true);
+    syncSettingsChanged();
+  });
+  $('#set-desk-tod').addEventListener('change', e => {
+    S.settings.deskTod = e.target.value;
+    syncTheme();
+    save(true);
+    syncSettingsChanged();
+  });
+  $('#btn-bg-refresh').addEventListener('click', () => {
+    if (S.settings.bg === 'bing') bingIdx = (bingIdx + 1) % 8;
+    else bgSeed = Date.now() + Math.floor(Math.random() * 10000);
+    syncTheme(true);
+    toast('正在切换壁纸…');
+  });
 
   $('#btn-backup').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(S)], { type: 'application/json' });
@@ -950,6 +1088,7 @@
         curDeck = deckOf(S.settings.deck) ? S.settings.deck : curDeck;
         buildDeckSet(); syncDeckUI();
         save(true); syncTheme(); applySettingsUI(); go('home'); updateStorageBadge();
+        syncMarkFullDirty();
         toast('进度已恢复');
       } catch (err) { toast('文件格式不对'); }
     };
@@ -959,7 +1098,8 @@
   $('#btn-reset').addEventListener('click', () => {
     if (!confirm('确定清空所有标记和进度？此操作不可恢复（建议先备份）。')) return;
     S = JSON.parse(JSON.stringify(DEF));
-    save(true); syncTheme(); go('home'); updateStorageBadge();
+    save(true); syncTheme(); applySettingsUI(); go('home'); updateStorageBadge();
+    syncMarkFullDirty();
     toast('已清空');
   });
 
@@ -969,7 +1109,10 @@
     $('#set-hide-ex').checked = S.settings.hideEx;
     $('#set-hide-known').checked = S.settings.skipKnown;
     $('#set-font').value = S.settings.font;
-    $('#set-theme').value = S.settings.theme;
+    $('#set-theme').value = S.settings.theme || 'auto';
+    if ($('#set-desk-tod')) $('#set-desk-tod').value = S.settings.deskTod || 'auto';
+    const bg = S.settings.bg || 'desk';
+    $$('#chips-bg .chip').forEach(c => c.classList.toggle('active', c.dataset.bg === bg));
   }
 
   /* ---------------- 词库切换 ---------------- */
@@ -1084,7 +1227,446 @@
 
   document.getElementById('deck-pill').addEventListener('click', openDeckPicker);
 
-  /* ---------------- WebDAV（可选） ---------------- */
+  /* ---------------- 主力多端云同步（Cloudflare D1） ---------------- */
+  const SYNC_CFG_KEY = 'kv.sync.cfg.v1';
+  const SYNC_META_KEY = 'kv.sync.meta.v1';
+  const SYNC_PUSH_DEBOUNCE = 20000;   // 静默 20s 后合并推送，极度省流
+  const SYNC_PULL_COOLDOWN = 60000;   // 前台切换拉取冷却 60s
+
+  let syncPushTimer = null;
+  let syncBusy = false;
+  let syncBackoffUntil = 0;
+  let syncBackoffMs = 60000;
+  let syncLastPullAt = 0;
+
+  function loadSyncCfg() {
+    try { return JSON.parse(localStorage.getItem(SYNC_CFG_KEY) || '{}'); } catch (e) { return {}; }
+  }
+  function saveSyncCfg(cfg) {
+    try { localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(cfg)); } catch (e) { }
+  }
+  function loadSyncMeta() {
+    try {
+      const m = JSON.parse(localStorage.getItem(SYNC_META_KEY) || '{}');
+      return {
+        ver: m.ver || 0,
+        lastSyncAt: m.lastSyncAt || 0,
+        dirty: !!m.dirty,
+        fullReplace: !!m.fullReplace,
+        pendingMarks: m.pendingMarks && typeof m.pendingMarks === 'object' ? m.pendingMarks : {}
+      };
+    } catch (e) {
+      return { ver: 0, lastSyncAt: 0, dirty: false, fullReplace: false, pendingMarks: {} };
+    }
+  }
+  let syncMeta = loadSyncMeta();
+  function saveSyncMeta() {
+    try { localStorage.setItem(SYNC_META_KEY, JSON.stringify(syncMeta)); } catch (e) { }
+  }
+
+  // 纯 JS SHA-256（兜底非安全上下文 / file:// / jsdom）
+  function sha256Fallback(ascii) {
+    const rightRotate = (v, a) => (v >>> a) | (v << (32 - a));
+    const maxWord = Math.pow(2, 32);
+    const words = [];
+    const bytes = unescape(encodeURIComponent(ascii));
+    const bitLen = bytes.length * 8;
+    const hash = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const k = [
+      0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+    ];
+    for (let i = 0; i < bytes.length; i++) words[i >> 2] |= bytes.charCodeAt(i) << ((3 - (i % 4)) * 8);
+    words[bytes.length >> 2] |= 0x80 << ((3 - (bytes.length % 4)) * 8);
+    words[(((bytes.length + 8) >> 6) + 1) * 16 - 1] = bitLen;
+    words[(((bytes.length + 8) >> 6) + 1) * 16 - 2] = Math.floor(bitLen / maxWord);
+    const w = new Array(64);
+    for (let j = 0; j < words.length; j += 16) {
+      let [a, b, c, d, e, f, g, h] = hash;
+      for (let i = 0; i < 64; i++) {
+        if (i < 16) w[i] = words[j + i] | 0;
+        else {
+          const s0 = rightRotate(w[i - 15], 7) ^ rightRotate(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+          const s1 = rightRotate(w[i - 2], 17) ^ rightRotate(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+          w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+        }
+        const t1 = (h + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i]) | 0;
+        const t2 = ((rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      hash[0] = (hash[0] + a) | 0; hash[1] = (hash[1] + b) | 0;
+      hash[2] = (hash[2] + c) | 0; hash[3] = (hash[3] + d) | 0;
+      hash[4] = (hash[4] + e) | 0; hash[5] = (hash[5] + f) | 0;
+      hash[6] = (hash[6] + g) | 0; hash[7] = (hash[7] + h) | 0;
+    }
+    return hash.map(x => ('00000000' + (x >>> 0).toString(16)).slice(-8)).join('');
+  }
+
+  async function syncKeyToUid(key) {
+    const norm = 'vocabpass:v1:' + String(key || '').trim();
+    try {
+      if (window.crypto && crypto.subtle && typeof TextEncoder !== 'undefined') {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(norm));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch (e) { }
+    return sha256Fallback(norm);
+  }
+
+  function genSyncKey() {
+    const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+    const seg = () => {
+      let s = '';
+      for (let i = 0; i < 4; i++) s += alphabet[Math.floor(Math.random() * alphabet.length)];
+      return s;
+    };
+    return 'VP-' + seg() + '-' + seg() + '-' + seg();
+  }
+
+  // 紧凑编解码：少于 600 词用稀疏 JSON，多于 600 词自动切 2-bit 打包 + Base64（全量 18k 词仅 ~6 KB）
+  function encodeMarksCompact(marks) {
+    const keys = Object.keys(marks);
+    let maxIdx = -1;
+    let count = 0;
+    for (const k of keys) {
+      const m = marks[k] | 0;
+      if (m < 1 || m > 3) continue;
+      const idx = +k;
+      if (idx > maxIdx) maxIdx = idx;
+      count++;
+    }
+    if (count < 600 || maxIdx < 0) {
+      const sp = {};
+      for (const k of keys) { const m = marks[k] | 0; if (m >= 1 && m <= 3) sp[k] = m; }
+      return { mf: 'sp', m: sp };
+    }
+    const byteLen = Math.ceil((maxIdx + 1) / 4);
+    const arr = new Uint8Array(byteLen);
+    for (const k of keys) {
+      const m = marks[k] | 0;
+      if (m < 1 || m > 3) continue;
+      const idx = +k;
+      arr[idx >> 2] |= (m & 3) << ((idx & 3) * 2);
+    }
+    let bin = '';
+    for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
+    return { mf: 'b2', n: maxIdx + 1, m: btoa(bin) };
+  }
+
+  function decodeMarksCompact(obj) {
+    if (!obj) return {};
+    if (obj.mf === 'b2' && typeof obj.m === 'string') {
+      const bin = atob(obj.m);
+      const out = {};
+      const limit = obj.n || bin.length * 4;
+      for (let idx = 0; idx < limit; idx++) {
+        const b = bin.charCodeAt(idx >> 2) || 0;
+        const m = (b >> ((idx & 3) * 2)) & 3;
+        if (m) out[idx] = m;
+      }
+      return out;
+    }
+    if (obj.mf === 'sp' && obj.m && typeof obj.m === 'object') return obj.m;
+    if (obj.marks && typeof obj.marks === 'object') return obj.marks;
+    return {};
+  }
+
+  function packSyncPayload() {
+    const enc = encodeMarksCompact(S.marks);
+    return JSON.stringify({
+      v: SCHEMA,
+      mf: enc.mf,
+      n: enc.n,
+      m: enc.m,
+      settings: S.settings,
+      updated: S.updated || Date.now()
+    });
+  }
+
+  function unpackSyncPayload(raw) {
+    const o = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!o || typeof o !== 'object') return null;
+    return {
+      marks: decodeMarksCompact(o),
+      settings: Object.assign({}, DEF.settings, o.settings || {}),
+      updated: o.updated || 0
+    };
+  }
+
+  function syncEndpoint(cfg) {
+    const ep = (cfg.endpoint || '').trim();
+    if (ep) return ep;
+    if (location.protocol === 'file:') return '';
+    return '/api/sync';
+  }
+
+  function setSyncPill(state, text) {
+    const pill = $('#sync-pill');
+    const txt = $('#sync-pill-txt');
+    if (pill) pill.dataset.state = state;
+    if (txt) txt.textContent = text;
+  }
+
+  function syncLoadInputs() {
+    const cfg = loadSyncCfg();
+    if ($('#sync-key')) $('#sync-key').value = cfg.key || '';
+    if ($('#sync-endpoint')) $('#sync-endpoint').value = cfg.endpoint || '';
+  }
+
+  function syncPaint() {
+    const cfg = loadSyncCfg();
+    const stEl = $('#sync-state');
+    const pendingCount = Object.keys(syncMeta.pendingMarks).length;
+    if (!cfg.key) {
+      if (stEl) stEl.textContent = '未开启';
+      setSyncPill('off', '未同步');
+    } else if (syncBusy) {
+      if (stEl) stEl.textContent = '同步中…';
+      setSyncPill('syncing', '同步中');
+    } else if (syncMeta.dirty || pendingCount > 0) {
+      if (stEl) stEl.textContent = `待同步 (${pendingCount} 项变更)`;
+      setSyncPill('dirty', '待同步');
+    } else {
+      const t = syncMeta.lastSyncAt ? new Date(syncMeta.lastSyncAt).toLocaleTimeString() : '已连接';
+      if (stEl) stEl.textContent = `已同步 v${syncMeta.ver} · ${t}`;
+      setSyncPill('ok', '已同步');
+    }
+  }
+
+  function syncMarkChanged(i, val) {
+    syncMeta.pendingMarks[i] = val;
+    syncMeta.dirty = true;
+    saveSyncMeta();
+    syncPaint();
+    syncSchedulePush(false);
+  }
+  function syncSettingsChanged() {
+    syncMeta.dirty = true;
+    saveSyncMeta();
+    syncPaint();
+    syncSchedulePush(false);
+  }
+  function syncMarkFullDirty() {
+    syncMeta.fullReplace = true;
+    syncMeta.pendingMarks = {};
+    syncMeta.dirty = true;
+    saveSyncMeta();
+    syncPaint();
+    syncSchedulePush(true);
+  }
+
+  function syncSchedulePush(soon) {
+    const cfg = loadSyncCfg();
+    if (!cfg.key || !syncEndpoint(cfg)) return;
+    if (syncPushTimer) clearTimeout(syncPushTimer);
+    syncPushTimer = setTimeout(() => {
+      syncPushTimer = null;
+      syncNow({ silent: true, pushOnly: true });
+    }, soon ? 1200 : SYNC_PUSH_DEBOUNCE);
+  }
+
+  function mergeRemoteIntoLocal(remote) {
+    if (!remote) return;
+    const base = syncMeta.fullReplace ? S.marks : Object.assign({}, remote.marks);
+    if (!syncMeta.fullReplace) {
+      // 将本地尚未推送的增量标记覆盖到远端基底，实现无损多端合并
+      for (const k in syncMeta.pendingMarks) {
+        const v = syncMeta.pendingMarks[k];
+        if (v === 0) delete base[k]; else base[k] = v;
+      }
+      // 如果本地没有改过设置且远端更新较新，则同步远端设置
+      if (!syncMeta.dirty && (remote.updated || 0) > (S.updated || 0)) {
+        S.settings = Object.assign({}, DEF.settings, remote.settings || {});
+      }
+    }
+    S.marks = base;
+    S.updated = Math.max(S.updated || 0, remote.updated || 0, Date.now());
+    curDeck = deckOf(S.settings.deck) ? S.settings.deck : curDeck;
+    buildDeckSet();
+    syncDeckUI();
+    save(true);
+    syncTheme();
+    applySettingsUI();
+    if (curView === 'home') renderHome();
+    else if (curView === 'list') renderList(false);
+  }
+
+  async function syncNow(opts) {
+    opts = opts || {};
+    const cfg = loadSyncCfg();
+    const ep = syncEndpoint(cfg);
+    if (!cfg.key) {
+      if (!opts.silent) toast('请先输入或生成同步码');
+      return false;
+    }
+    if (!ep) {
+      const m = '离线单文件版请先在「高级：自定义同步地址」填写你的 Pages 地址';
+      if ($('#sync-msg')) $('#sync-msg').textContent = m;
+      if (!opts.silent) toast(m);
+      return false;
+    }
+    if (syncBusy) return false;
+    if (opts.silent && Date.now() < syncBackoffUntil) return false;
+
+    syncBusy = true;
+    syncPaint();
+    const msgEl = $('#sync-msg');
+    if (msgEl && !opts.silent) msgEl.textContent = '同步中…';
+
+    try {
+      const uid = await syncKeyToUid(cfg.key);
+
+      // 1. 若并非纯推送模式，先带 If-None-Match 做 304 零流量拉取检查
+      if (!opts.pushOnly) {
+        const getHeaders = { 'X-Sync-Uid': uid };
+        if (syncMeta.ver > 0) getHeaders['If-None-Match'] = `"v${syncMeta.ver}"`;
+        const r = await fetch(ep, { method: 'GET', headers: getHeaders, cache: 'no-store' });
+        syncLastPullAt = Date.now();
+
+        if (r.status === 304) {
+          // 云端无变化，0 字节下载
+        } else if (r.status === 404) {
+          // 云端尚无记录：如果本地有数据则自动初始化推送
+          syncMeta.ver = 0;
+          if (Object.keys(S.marks).length > 0 || !opts.pullOnly) syncMeta.dirty = true;
+        } else if (r.ok) {
+          const data = await r.json();
+          const remote = unpackSyncPayload(data.payload);
+          syncMeta.ver = data.ver || 1;
+          mergeRemoteIntoLocal(remote);
+          if (!syncMeta.dirty) {
+            syncMeta.lastSyncAt = Date.now();
+            saveSyncMeta();
+          }
+        } else if (r.status === 429 || r.status === 503) {
+          throw new Error('服务繁忙 (HTTP ' + r.status + ')');
+        } else {
+          throw new Error('拉取失败 (HTTP ' + r.status + ')');
+        }
+      }
+
+      // 2. 若本地有未同步改动，则乐观锁推送（遇 409 自动合并并重试一次）
+      if (syncMeta.dirty && !opts.pullOnly) {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const payload = packSyncPayload();
+          const putHeaders = {
+            'Content-Type': 'application/json',
+            'X-Sync-Uid': uid,
+            'If-Match': syncMeta.fullReplace ? '*' : `"v${syncMeta.ver}"`
+          };
+          const pr = await fetch(ep, {
+            method: 'PUT',
+            headers: putHeaders,
+            body: JSON.stringify({ payload }),
+            keepalive: !!opts.keepalive
+          });
+
+          if (pr.ok) {
+            const pdata = await pr.json();
+            syncMeta.ver = pdata.ver || (syncMeta.ver + 1);
+            syncMeta.dirty = false;
+            syncMeta.fullReplace = false;
+            syncMeta.pendingMarks = {};
+            syncMeta.lastSyncAt = Date.now();
+            saveSyncMeta();
+            break;
+          } else if (pr.status === 409) {
+            const cdata = await pr.json();
+            syncMeta.ver = cdata.ver || 0;
+            if (cdata.payload) {
+              const remote = unpackSyncPayload(cdata.payload);
+              mergeRemoteIntoLocal(remote);
+            }
+            // 继续下一轮循环把合并结果推上去
+          } else {
+            throw new Error('上传失败 (HTTP ' + pr.status + ')');
+          }
+        }
+      }
+
+      // 成功后重置退避
+      syncBackoffMs = 60000;
+      syncBackoffUntil = 0;
+      const bytes = packSyncPayload().length;
+      if (msgEl) {
+        msgEl.textContent = `已同步 v${syncMeta.ver} · ${new Date().toLocaleTimeString()}（约 ${(bytes / 1024).toFixed(1)} KB）`;
+      }
+      if (!opts.silent) toast('云同步完成');
+      return true;
+    } catch (e) {
+      syncBackoffUntil = Date.now() + syncBackoffMs;
+      syncBackoffMs = Math.min(syncBackoffMs * 2, 15 * 60 * 1000);
+      setSyncPill('err', '同步失败');
+      if (msgEl) msgEl.textContent = '同步失败：' + (e && e.message || '网络错误');
+      if (!opts.silent) toast('同步失败：' + (e && e.message || '网络错误'));
+      return false;
+    } finally {
+      syncBusy = false;
+      syncPaint();
+    }
+  }
+
+  $('#sync-pill').addEventListener('click', () => {
+    const cfg = loadSyncCfg();
+    if (!cfg.key) { go('settings'); return; }
+    syncNow({ silent: false });
+  });
+  $('#btn-sync-gen').addEventListener('click', () => {
+    const k = genSyncKey();
+    $('#sync-key').value = k;
+    toast('已生成新同步码，点击「保存并同步」生效');
+  });
+  $('#btn-sync-save').addEventListener('click', async () => {
+    const prev = loadSyncCfg();
+    const key = ($('#sync-key').value || '').trim();
+    const endpoint = ($('#sync-endpoint').value || '').trim();
+    saveSyncCfg({ key, endpoint });
+    if (key !== prev.key) {
+      syncMeta = { ver: 0, lastSyncAt: 0, dirty: Object.keys(S.marks).length > 0, fullReplace: false, pendingMarks: Object.assign({}, S.marks) };
+      saveSyncMeta();
+    }
+    syncPaint();
+    if (key) await syncNow({ silent: false });
+    else toast('已关闭云同步');
+  });
+  $('#btn-sync-now').addEventListener('click', () => syncNow({ silent: false }));
+  $('#btn-sync-link').addEventListener('click', async () => {
+    const key = ($('#sync-key').value || loadSyncCfg().key || '').trim();
+    if (!key) { toast('请先生成或填写同步码'); return; }
+    const link = location.origin + location.pathname + '#sync=' + encodeURIComponent(key);
+    try {
+      await navigator.clipboard.writeText(link);
+      toast('已复制配对链接，在另一台设备打开即可同步');
+    } catch (e) {
+      prompt('复制下方链接到另一台设备打开：', link);
+    }
+  });
+
+  function checkSyncHash() {
+    const h = location.hash || '';
+    const m = h.match(/^#sync=([^&]+)/);
+    if (!m) return;
+    const key = decodeURIComponent(m[1]).trim();
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
+    if (!key) return;
+    const cur = loadSyncCfg();
+    if (cur.key === key) { syncNow({ silent: true }); return; }
+    if (confirm('检测到云同步配对码：\n' + key + '\n\n是否绑定此同步码并立即与云端合并进度？')) {
+      saveSyncCfg({ key, endpoint: cur.endpoint || '' });
+      syncMeta = { ver: 0, lastSyncAt: 0, dirty: false, fullReplace: false, pendingMarks: Object.assign({}, S.marks) };
+      saveSyncMeta();
+      syncPaint();
+      syncNow({ silent: false });
+    }
+  }
+
+  /* ---------------- 坚果云 WebDAV 备份（可选 · 仅手动冷备份） ---------------- */
   const DAV_KEY = 'kv.webdav';
   const DAV_FILE = 'kaoyan-vocab-progress.json';
 
@@ -1098,7 +1680,7 @@
       $('#dav-user').value = cfg.user || '';
       $('#dav-pass').value = cfg.pass || '';
     }
-    $('#dav-state').textContent = cfg.url ? '已配置' : '未启用';
+    if ($('#dav-state')) $('#dav-state').textContent = cfg.url ? '已配置' : '未配置';
   }
   function davSaveCfg() {
     const cfg = {
@@ -1106,46 +1688,57 @@
       user: $('#dav-user').value.trim(),
       pass: $('#dav-pass').value
     };
-    try { localStorage.setItem(DAV_KEY, JSON.stringify(cfg)); toast('已保存云同步配置'); }
+    try { localStorage.setItem(DAV_KEY, JSON.stringify(cfg)); toast('已保存坚果云配置'); }
     catch (e) { toast('保存失败'); }
     davPaint();
   }
-  function davHeaders(cfg) {
-    const h = { 'Content-Type': 'application/json' };
-    if (cfg.user || cfg.pass) h['Authorization'] = 'Basic ' + btoa(cfg.user + ':' + cfg.pass);
-    return h;
+  function davTargetUrl(cfg) {
+    const base = cfg.url.replace(/\/?$/, '/') + DAV_FILE;
+    return encodeURI(base);
+  }
+  function davProxyRequest(cfg, method, body) {
+    const target = davTargetUrl(cfg);
+    const headers = { 'X-Dav-Url': target };
+    if (method === 'PUT') headers['Content-Type'] = 'application/json';
+    if (cfg.user || cfg.pass) headers['Authorization'] = 'Basic ' + btoa(cfg.user + ':' + cfg.pass);
+    // 在线版走同源反代 /api/dav 解决坚果云 CORS；离线单文件版若配置了 syncEndpoint 则推导其 /api/dav
+    let proxyUrl = '/api/dav';
+    if (location.protocol === 'file:') {
+      const ep = (loadSyncCfg().endpoint || '').trim();
+      proxyUrl = ep ? ep.replace(/\/api\/sync\/?$/, '/api/dav') : target;
+    }
+    return fetch(proxyUrl, { method, headers, body, cache: 'no-store' });
   }
   async function davPush() {
     const cfg = davCfg();
-    if (!cfg.url) { toast('先填服务器地址并保存'); return; }
-    const url = cfg.url.replace(/\/?$/, '/') + DAV_FILE;
-    $('#dav-msg').textContent = '上传中…';
+    if (!cfg.url) { toast('先填坚果云目录地址并保存'); return; }
+    $('#dav-msg').textContent = '备份上传中…';
     try {
-      const r = await fetch(url, { method: 'PUT', headers: davHeaders(cfg), body: JSON.stringify(S) });
+      const r = await davProxyRequest(cfg, 'PUT', JSON.stringify(S));
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      $('#dav-msg').textContent = '已上传 ' + new Date().toLocaleTimeString();
-      toast('已推到云端');
+      $('#dav-msg').textContent = '已备份到坚果云 ' + new Date().toLocaleTimeString();
+      toast('已备份到坚果云');
     } catch (e) {
-      $('#dav-msg').textContent = '上传失败：' + e.message + '（坚果云不支持浏览器跨域，直连会失败）';
+      $('#dav-msg').textContent = '备份失败：' + e.message;
     }
   }
   async function davPull() {
     const cfg = davCfg();
-    if (!cfg.url) { toast('先填服务器地址并保存'); return; }
-    const url = cfg.url.replace(/\/?$/, '/') + DAV_FILE;
-    $('#dav-msg').textContent = '拉取中…';
+    if (!cfg.url) { toast('先填坚果云目录地址并保存'); return; }
+    $('#dav-msg').textContent = '从坚果云拉取中…';
     try {
-      const r = await fetch(url, { method: 'GET', headers: davHeaders(cfg), cache: 'no-store' });
+      const r = await davProxyRequest(cfg, 'GET');
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const o = JSON.parse(await r.text());
       const cand = normalize(o);
       if (!cand) throw new Error('格式不对');
-      if (!confirm('用云端进度覆盖本机？\n云端已标记 ' + Object.keys(cand.marks).length + ' 词')) return;
+      if (!confirm('用坚果云备份覆盖本机进度？\n备份中已标记 ' + Object.keys(cand.marks).length + ' 词')) return;
       S = cand; S.updated = Date.now(); save(true); syncTheme(); applySettingsUI(); go('home');
-      $('#dav-msg').textContent = '已从云端恢复';
-      toast('已从云端拉取');
+      syncMarkFullDirty();
+      $('#dav-msg').textContent = '已从坚果云恢复';
+      toast('已从坚果云恢复');
     } catch (e) {
-      $('#dav-msg').textContent = '拉取失败：' + e.message + '（坚果云不支持浏览器跨域，直连会失败）';
+      $('#dav-msg').textContent = '拉取失败：' + e.message;
     }
   }
   $('#btn-dav-save').addEventListener('click', davSaveCfg);
@@ -1204,12 +1797,36 @@
       if (changed) { syncTheme(); applySettingsUI(); renderHome(); }
     } catch (e) { }
     updateStorageBadge();
+    syncLoadInputs();
+    syncPaint();
+    checkSyncHash();
+
+    // 若已配置同步码，启动时做一次轻量 304 拉取检查
+    if (loadSyncCfg().key) syncNow({ silent: true });
 
     // 每 30 秒补存（有未完成会话时）
     setInterval(() => { if (saveTimer) return; if (S.session) save(true); }, 30000);
-    // 切后台/关闭前再存一次
-    document.addEventListener('visibilitychange', () => { if (document.hidden) save(true); });
-    window.addEventListener('pagehide', () => save(true));
+    // 动态书桌每 60 秒检查一次时段，跨时段自动柔和过渡光照与主题
+    setInterval(() => {
+      if ((S.settings.bg || 'desk') === 'desk' && (S.settings.deskTod || 'auto') === 'auto') syncTheme();
+    }, 60000);
+
+    // 切后台/关闭前存盘并尝试低开销推送；切回前台冷却 60s 后拉取
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        save(true);
+        if (syncMeta.dirty && loadSyncCfg().key) syncNow({ silent: true, pushOnly: true, keepalive: true });
+      } else {
+        if ((S.settings.bg || 'desk') === 'desk') syncTheme();
+        if (loadSyncCfg().key && Date.now() - syncLastPullAt > SYNC_PULL_COOLDOWN) {
+          syncNow({ silent: true, pullOnly: !syncMeta.dirty });
+        }
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      save(true);
+      if (syncMeta.dirty && loadSyncCfg().key) syncNow({ silent: true, pushOnly: true, keepalive: true });
+    });
     window.addEventListener('beforeunload', () => save(true));
   }
 

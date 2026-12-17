@@ -1,0 +1,13 @@
+# Cloudflare Pages + D1 部署配置模板
+# 1. 创建数据库：npx wrangler d1 create vocab-pass-db
+# 2. 将生成的 database_id 填入下方，或在 Cloudflare Pages 控制台 -> Settings -> Functions -> D1 database bindings 中绑定变量名 DB
+# 3. 初始化表结构：npx wrangler d1 execute vocab-pass-db --remote --file=./schema.sql
+
+name = "vocab-pass"
+pages_build_output_dir = "dist/site"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vocab-pass-db"
+database_id = "YOUR_D1_DATABASE_ID"

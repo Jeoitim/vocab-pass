@@ -498,7 +498,6 @@
     const card = $('#card');
     card.classList.remove('revealed');
     document.getElementById('card-detail').hidden = true;
-    $('#markbar').hidden = false;
 
     const total = s.ids.length;
     $('#study-bar').style.width = (s.pos / total * 100).toFixed(1) + '%';
@@ -1789,7 +1788,7 @@
 
   /* ---------------- 键盘 ---------------- */
   document.addEventListener('keydown', e => {
-    if (panorama.open || (e.target === $('#desk-preview') && [' ', 'Enter'].includes(e.key))) return;
+    if (panorama.open || (e.target.matches('#desk-preview, .study-actions button') && [' ', 'Enter'].includes(e.key))) return;
     if (e.target.matches('input,textarea,select')) return;
     if (curView !== 'study') {
       if (e.key === ' ' && curView === 'home') { e.preventDefault(); $('#btn-start').click(); }

@@ -115,7 +115,7 @@ body[data-bg="desk"]{
   --glass-strong:rgba(255,255,255,.92);
   --glass-topbar:rgba(248,250,255,.89);
 }
-body:is([data-bg="desk"],[data-bg="acg"],[data-bg="bing"]) :is(.study-top,.list-tools,.list-info,#studytools){
+body:is([data-bg="desk"],[data-bg="acg"],[data-bg="bing"]) :is(.study-top,.list-tools,.list-info){
   background:var(--glass-strong);padding:10px 12px;border-radius:14px;
   backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
 }
@@ -502,33 +502,44 @@ main{position:relative;z-index:2;max-width:720px;margin:0 auto;padding:16px 14px
 .saying{font-size:13px;color:var(--dim);font-style:italic;line-height:1.6}
 .saying span{display:block;font-style:normal;color:var(--dim2);font-size:12px;margin-top:2px}
 
-.markbar{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
-.mark{
-  border:0;border-radius:13px;padding:11px 6px;cursor:pointer;
-  display:flex;flex-direction:column;align-items:center;gap:1px;
-  transition:.12s;color:var(--txt);
+/* 两排操作共用一个底板，翻开长释义后仍可单手操作。 */
+.study-actions{
+  position:sticky;bottom:calc(10px + env(safe-area-inset-bottom));z-index:20;
+  margin-top:12px;padding:4px 6px;
+  border:1px solid var(--glass-border);border-radius:var(--radius);
+  background:var(--glass-strong);box-shadow:var(--glass-shadow);
+  backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
 }
-.mark b{font-size:15px;font-weight:600}
-.mark small{font-size:11px;opacity:.7;font-family:ui-monospace,Menlo,monospace}
-.mark:active{transform:scale(.97)}
-.mark.known{background:var(--good-bg);border:1px solid color-mix(in srgb, var(--good) 48%, transparent);color:var(--good)}
-.mark.vague{background:var(--warn-bg);border:1px solid color-mix(in srgb, var(--warn) 48%, transparent);color:var(--warn)}
-.mark.unknown{background:var(--bad-bg);border:1px solid color-mix(in srgb, var(--bad) 48%, transparent);color:var(--bad)}
-#studytools{grid-template-columns:repeat(3,1fr);margin-top:8px}
-#studytools .btn{width:100%}
-
-#markbar{
-  position:sticky; bottom:0; z-index:20;
-  margin:12px -14px 0; padding:10px 14px calc(10px + env(safe-area-inset-bottom));
-  background:var(--glass-topbar);
-  backdrop-filter:blur(20px) saturate(155%);
-  -webkit-backdrop-filter:blur(20px) saturate(155%);
-  border-top:1px solid var(--glass-border);
+.study-actions > div{display:grid;grid-template-columns:repeat(3,1fr)}
+.study-actions button{
+  display:flex;align-items:center;justify-content:center;gap:7px;
+  min-height:44px;padding:0 4px;border:0;border-radius:12px;
+  background:none;color:var(--dim);font-size:13px;cursor:pointer;
 }
-@media (min-width:760px){
-  #markbar{margin-left:0;margin-right:0;border-radius:16px 16px 0 0;border:1px solid var(--glass-border)}
+.study-actions svg{
+  width:17px;height:17px;fill:none;stroke:currentColor;
+  stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;
 }
-#view-study{padding-bottom:0}
+.study-actions .mark{
+  position:relative;min-height:52px;font-size:15px;font-weight:600;color:var(--txt);
+}
+.study-actions .mark + .mark::before{
+  content:"";position:absolute;left:0;width:1px;height:18px;background:var(--line2);
+}
+.study-actions .mark svg{width:21px;height:21px}
+.study-actions .known svg{color:var(--good)}
+.study-actions .vague svg{color:var(--warn)}
+.study-actions .unknown svg{color:var(--bad)}
+#studytools{border-top:1px solid var(--line);margin-top:2px;padding-top:2px}
+.study-actions kbd{display:none}
+@media (min-width:760px) and (pointer:fine){
+  .study-actions kbd{display:inline;margin:0 0 0 3px;font-weight:400;color:var(--dim)}
+}
+@media (hover:hover){
+  .study-actions button:hover{background:var(--line);color:var(--txt)}
+}
+.study-actions button:active{background:var(--line2)}
+.study-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 
 .done{
   text-align:center;padding:30px 16px;
@@ -657,7 +668,14 @@ kbd{
   padding:10px 14px calc(12px + env(safe-area-inset-bottom));
   border-top:1px solid var(--line);background:transparent;
 }
-.modal-foot .mark{padding:9px 4px}
+.modal-foot .mark{
+  padding:9px 4px;border-radius:13px;cursor:pointer;transition:transform .12s;
+  border:1px solid color-mix(in srgb, currentColor 48%, transparent);
+}
+.modal-foot .mark:active{transform:scale(.97)}
+.modal-foot .known{background:var(--good-bg);color:var(--good)}
+.modal-foot .vague{background:var(--warn-bg);color:var(--warn)}
+.modal-foot .unknown{background:var(--bad-bg);color:var(--bad)}
 .modal-foot .mark b{font-size:14px}
 
 .modal.center .modal-box{

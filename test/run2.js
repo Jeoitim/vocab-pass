@@ -83,7 +83,15 @@ w.eval(appSrc);
   const detail = $('#card-detail').innerHTML;
   assert(detail.length > 40, '释义有内容');
 
-  $('#markbar .mark.known').click();
+  // 点击图标也应触发所在按钮，聚焦按钮时交给浏览器处理回车键。
+  const enter = new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  $('#btn-speak').dispatchEvent(enter);
+  assert(!enter.defaultPrevented && $('#card-word').textContent === w1, '操作栏回车不会误标熟悉');
+  $('#btn-skip svg').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  assert($('#card-word').textContent !== w1, '点击跳过图标进入下一张');
+  $('#btn-undo').click();
+  assert($('#card-word').textContent === w1, '撤销后回到上一张');
+  $('#markbar .mark.known svg').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
   const w2 = $('#card-word').textContent;
   assert(w2 !== w1, '进入下一张');
   $('#markbar .mark.vague').click();

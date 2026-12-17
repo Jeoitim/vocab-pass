@@ -153,6 +153,43 @@ function swipeCard(el, startX, endX) {
     assert(visibleText.includes(deckName), '界面包含词库来源说明：' + deckName);
   }
 
+  // 8. 两种模式共用 Stella 总结页，换句子和键盘操作不能修改已结算的记录。
+  const session = () => JSON.parse(w.localStorage.getItem('kv.state.v2')).session;
+  const pose = () => $('#stella-portrait').dataset.pose;
+  $('.tab[data-view=home]').click();
+  $('#btn-start').click();
+  const total = session().ids.length;
+  for (let n = 0; n < total; n++) $('#btn-next').click();
+  assert(!$('#study-done').hidden && $('#study-body').hidden && session().done, '无痛模式结束后显示总结并保存完成状态');
+  assert(pose() === 'cheer' && $('#btn-again-weak').hidden, '全部熟悉时 Stella 欢呼，不显示空的复习入口');
+  const completed = session();
+  const poses = new Set(), lines = new Set();
+  for (let n = 0; n < 4; n++) {
+    poses.add(pose());
+    lines.add($('#stella-message').textContent.trim());
+    $('#stella-next').click();
+  }
+  assert(poses.size === 4 && lines.size === 4 && !lines.has('') && pose() === 'cheer', '四种表情和鼓励语可循环切换');
+  w.document.activeElement.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  assert(!$('#study-done').hidden && JSON.stringify(session()) === JSON.stringify(completed), '总结页不会回退或重复计次');
+  $('#btn-again-painless').click();
+  assert($('#study-done').hidden && !$('#study-body').hidden && session().pos === 0, '可继续下一轮无痛过词');
+  $('#btn-quit').click();
+  $('#chips-kind .chip[data-kind="base"]').click();
+  $('#btn-start-manual').click();
+  const manualTotal = session().ids.length;
+  $('#markbar .known').click();
+  $('#markbar .vague').click();
+  $('#markbar .unknown').click();
+  for (let n = 3; n < manualTotal; n++) $('#btn-skip').click();
+  const stats = [...w.document.querySelectorAll('#done-stats b')].map(b => b.textContent);
+  assert(pose() === 'star' && stats.join() === [1, 1, 1, manualTotal - 3].join(), '手动模式按实际标记统计，跳过较多时 Stella 捧星鼓励');
+  $('#btn-again-weak').click();
+  assert(session().ids.length === 2 && $('#study-done').hidden, '从总结页只复习本轮模糊和不会的词');
+  $('#markbar .vague').click();
+  $('#markbar .vague').click();
+  assert(!$('#study-done').hidden && pose() === 'book' && !$('#done-stats div:nth-child(4)'), '复习完成后刷新总结，清除上一轮跳过数');
+
   assert(errs.length === 0, '无 JS 运行时错误' + (errs.length ? '：' + errs[0] : ''));
   console.log(fails ? `\n${fails} 项失败` : '\n无痛模式与 FSRS 测试全部通过');
   process.exit(fails ? 1 : 0);

@@ -15,8 +15,8 @@ out=out.replace('<link rel="apple-touch-icon" href="icons/icon-192.png">','')
 out=out.replace('<link rel="manifest" href="manifest.webmanifest">','')
 out=out.replace('<img class="logo" src="icons/icon.svg" alt="" width="26" height="26">',
                 '<img class="logo" src="data:image/svg+xml;base64,'+base64.b64encode(icon.encode()).decode()+'" alt="" width="26" height="26">')
-# 单文件离线使用四个时段的原画，部署版只按当前时段加载。
-desk_images = [Path('www/desk') / (tod + '.webp') for tod in ('dawn', 'day', 'sunset', 'night')]
+# 单文件内联书桌原画和 Stella 表情，部署版按需加载。
+desk_images = [Path('www/desk') / (name + '.webp') for name in ('dawn', 'day', 'sunset', 'night', 'stella')]
 for image in desk_images:
     src = image.relative_to('www').as_posix()
     assert src in css, src

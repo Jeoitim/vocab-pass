@@ -1013,6 +1013,28 @@
     toast('已撤销：' + W[r.i].w);
   }
 
+  // 对应 stella.webp 的四格表情。换一句只更新对话，不重复结算。
+  const stellaLines = {
+    cheer: { alt: '举起双手欢呼', text: '你坚持到了最后一个词！\n来，和我击个掌！' },
+    wink: { alt: '眨眼比耶', text: '又和这些词见了一面！\n下次读到它们，你会更有底气。' },
+    star: { alt: '微笑着捧起星星', text: '有些词要多见几面才会熟。\n慢慢来，我陪你。' },
+    book: { alt: '拿起书和铅笔', text: '每多认识一个词，\n就离读懂喜欢的那本书近一步。' }
+  };
+
+  function showStella(pose) {
+    const { alt, text } = stellaLines[pose];
+    const portrait = $('#stella-portrait');
+    portrait.dataset.pose = pose;
+    portrait.setAttribute('aria-label', 'Stella ' + alt);
+    $('#stella-message').textContent = text;
+  }
+
+  $('#stella-next').addEventListener('click', () => {
+    const poses = Object.keys(stellaLines);
+    const current = poses.indexOf($('#stella-portrait').dataset.pose);
+    showStella(poses[(current + 1) % poses.length]);
+  });
+
   function finishSession() {
     const s = S.session;
     if (!s) return;
@@ -1022,16 +1044,26 @@
     }
     $('#study-body').hidden = true;
     $('#study-done').hidden = false;
-    $('#study-bar').style.width = '100%';
-    $('#study-count').textContent = s.ids.length + ' / ' + s.ids.length;
-    $('#done-title').textContent = s.label + ' · 本轮完成';
+    $('#done-title').textContent = '本轮完成 · ' + s.results.length + ' 词';
+    $('#done-label').textContent = s.label;
+    const weak = v + u;
+    let pose = 'book';
+    if (k === s.results.length) pose = 'cheer';
+    else if (u + sk >= k + v) pose = 'star';
+    else if (k > weak + sk) pose = 'wink';
+    showStella(pose);
     $('#done-stats').innerHTML =
       `<div class="k"><b>${k}</b>熟悉</div>` +
       `<div class="v"><b>${v}</b>模糊</div>` +
       `<div class="u"><b>${u}</b>不会</div>` +
       (sk ? `<div><b>${sk}</b>跳过</div>` : '');
     const painless = s.mode === 'painless';
-    if ($('#btn-again-painless')) $('#btn-again-painless').hidden = !painless;
+    $('#btn-again-painless').hidden = !painless;
+    $('#btn-again-weak').hidden = !weak;
+    $('#btn-again-weak').classList.toggle('primary', !painless);
+    $('#btn-again-fresh').classList.toggle('primary', !painless && !weak);
+    window.scrollTo(0, 0);
+    $('#done-title').focus({ preventScroll: true });
     // 本轮结束后保留一个标记，让「继续」不再提示
     S.session = Object.assign({}, s, { done: true });
     save(true);
@@ -2360,7 +2392,7 @@
       return;
     }
     const s = S.session;
-    if (!s) return;
+    if (!s || s.done) return;
     const revealed = $('#card').classList.contains('revealed');
     if (isPainless()) {
       if (e.key === ' ' || e.key === 'Enter') {

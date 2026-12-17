@@ -547,17 +547,61 @@ main{position:relative;z-index:2;max-width:720px;margin:0 auto;padding:16px 14px
 .study-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 
 .done{
-  text-align:center;padding:30px 16px;
+  padding:clamp(16px,3vw,30px) clamp(14px,3vw,30px) 8px;
   background:var(--glass-strong);border:1px solid var(--glass-border);
   border-radius:var(--radius);box-shadow:var(--glass-shadow);
   backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
 }
-.done-emoji{font-size:42px}
-.done h2{font-size:19px;margin:6px 0 14px}
-.done-stats{display:flex;gap:16px;justify-content:center;margin-bottom:18px;flex-wrap:wrap}
-.done-stats div{font-size:13px;color:var(--dim)}
-.done-stats b{display:block;font-size:21px;color:var(--txt)}
+.done-heading,.stella-byline{display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+.done h2{font-size:20px;outline:none}
+#done-label{font-size:13px;color:var(--dim)}
+.stella{display:flex;align-items:center;justify-content:center;gap:16px;margin:18px auto}
+#stella-portrait{
+  width:32%;max-width:190px;aspect-ratio:1;flex:none;
+  background:url("desk/stella.webp") no-repeat 0 0 / 200% 200%;
+}
+#stella-portrait[data-pose="wink"]{background-position:100% 0}
+#stella-portrait[data-pose="star"]{background-position:0 100%}
+#stella-portrait[data-pose="book"]{background-position:100% 100%}
+.stella-bubble{
+  position:relative;flex:1;max-width:360px;padding:8px 18px 18px;
+  border-radius:18px;background:var(--card2);
+}
+.stella-bubble::before{
+  content:"";position:absolute;right:100%;top:50%;width:11px;height:20px;
+  background:inherit;clip-path:polygon(100% 0,100% 100%,0 55%);
+}
+.stella-byline strong{font-size:17px;color:var(--accent2)}
+.stella-byline strong span{color:#ffb42d}
+#stella-next,.done-links button{
+  border:0;background:none;cursor:pointer;color:var(--dim);min-height:44px;
+}
+#stella-next{display:flex;align-items:center;gap:4px;font-size:13px;padding:0 6px;margin-right:-6px;border-radius:8px}
+#stella-next svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#stella-message{margin:0;line-height:1.7;font-size:16px;white-space:pre-line}
+.done-stats{
+  display:flex;text-align:center;margin:0 0 20px;padding:15px 0;
+  border-block:1px solid var(--line);font-variant-numeric:tabular-nums;
+}
+.done-stats div{flex:1;font-size:13px;color:var(--dim)}
+.done-stats b{display:block;font-size:24px;line-height:1.35;color:var(--txt)}
 .done-stats .k b{color:var(--good)} .done-stats .v b{color:var(--warn)} .done-stats .u b{color:var(--bad)}
+.done-actions,.done-links{display:flex;justify-content:center;gap:9px}
+.done-actions .btn{flex:1;padding-inline:4px}
+.done-links{margin-top:6px;gap:16px;font-size:13px}
+#stella-next:hover,.done-links button:hover{color:var(--accent2)}
+.done button:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
+@media (max-width:500px){
+  .done-heading,.stella{flex-direction:column;gap:0}
+  .stella{margin:12px auto 16px}
+  #stella-portrait{width:clamp(112px,19svh,158px)}
+  .stella-bubble{width:100%;padding:2px 14px 12px}
+  .stella-bubble::before{display:none}
+  #stella-message{font-size:15px}
+  .done-stats{padding:10px 0;margin-bottom:14px}
+  .done-actions{flex-wrap:wrap}
+  .done-actions .primary{flex-basis:100%}
+}
 
 /* ---------- 词表 ---------- */
 .list-tools{display:flex;flex-direction:column;gap:10px;margin-bottom:10px}

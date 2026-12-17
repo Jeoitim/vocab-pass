@@ -244,16 +244,16 @@
 
   <!-- ================= 过词 ================= -->
   <section class="view" id="view-study" hidden>
-    <div class="study-top">
-      <div class="bar"><i id="study-bar"></i></div>
-      <div class="study-meta">
-        <span id="study-count">0 / 0</span>
-        <span id="study-label" class="hint"></span>
-        <button class="mini" id="btn-quit" title="结束本轮">结束</button>
-      </div>
-    </div>
-
     <div id="study-body">
+      <div class="study-top">
+        <div class="bar"><i id="study-bar"></i></div>
+        <div class="study-meta">
+          <span id="study-count">0 / 0</span>
+          <span id="study-label" class="hint"></span>
+          <button class="mini" id="btn-quit" title="结束本轮">结束</button>
+        </div>
+      </div>
+
       <div class="card" id="card" tabindex="0">
         <div class="card-badges" id="card-badges"></div>
         <div class="exam-tags" id="card-exam"></div>
@@ -316,15 +316,32 @@
     </div>
 
     <div id="study-done" class="done" hidden>
-      <div class="done-emoji">✅</div>
-      <h2 id="done-title">本轮完成</h2>
+      <div class="done-heading">
+        <h2 id="done-title" tabindex="-1" aria-describedby="stella-message done-stats">本轮完成</h2>
+        <span id="done-label"></span>
+      </div>
+      <div class="stella">
+        <div id="stella-portrait" role="img"></div>
+        <div class="stella-bubble">
+          <div class="stella-byline">
+            <strong><span aria-hidden="true">★</span> Stella</strong>
+            <button id="stella-next" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 0 0-14-3L4 10m0-5v5h5m-5 4a8 8 0 0 0 14 3l2-3m0 5v-5h-5"/></svg>
+              换一句
+            </button>
+          </div>
+          <p id="stella-message" aria-live="polite"></p>
+        </div>
+      </div>
       <div class="done-stats" id="done-stats"></div>
-      <div class="row-gap wrap">
+      <div class="done-actions">
         <button class="btn primary" id="btn-again-painless">继续无痛过词</button>
-        <button class="btn" id="btn-again-weak">再过一遍模糊/不会</button>
+        <button class="btn" id="btn-again-weak">复习模糊和不会</button>
         <button class="btn" id="btn-again-fresh">继续过新词</button>
-        <button class="btn ghost" data-export="weak">导出这部分</button>
-        <button class="btn ghost" id="btn-back-home">回概览</button>
+      </div>
+      <div class="done-links">
+        <button data-export="weak">导出模糊和不会</button>
+        <button id="btn-back-home">回概览</button>
       </div>
     </div>
   </section>

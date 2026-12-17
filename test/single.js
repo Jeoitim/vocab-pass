@@ -12,6 +12,11 @@ setTimeout(()=>{
   let ok=0,bad=0;
   const t=(c,m)=>{ if(c){console.log('✓',m);ok++;} else {console.error('✗',m);bad++;} };
   t(W.length>12000,'单文件内联词库 '+W.length+' 词');
+  for(const time of ['dawn','day','sunset','night']){
+    const img=fs.readFileSync('www/desk/'+time+'.webp');
+    t(src.includes('data:image/webp;base64,'+img.toString('base64')),time+' 壁纸已内联');
+    t(img.equals(fs.readFileSync('dist/site/desk/'+time+'.webp')),time+' 壁纸已复制到部署目录');
+  }
   t(q('#home-done').textContent==='0','首页渲染');
   q('#btn-start').click();
   t(!q('#view-study').hidden,'开始过词');

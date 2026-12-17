@@ -9,7 +9,7 @@
   --good:#34d07d; --good-bg:rgba(52,208,125,.16);
   --warn:#f5b43b; --warn-bg:rgba(245,180,59,.17);
   --bad:#f45d6a;  --bad-bg:rgba(244,93,106,.16);
-  --scrim:rgba(8,12,24,.38);
+  --scrim:8 12 24;
   --radius:18px;
   --fs:22px;
 }
@@ -25,19 +25,17 @@
   --good:#169c57; --good-bg:rgba(22,156,87,.13);
   --warn:#c97a08; --warn-bg:rgba(240,169,46,.18);
   --bad:#d93848;  --bad-bg:rgba(217,56,72,.12);
-  --scrim:rgba(244,247,253,.32);
+  --scrim:244 247 253;
 }
 
-/* 图床背景对比度增强：略微提高遮罩与玻璃不透明度，保证任意壁纸下文字依然锐利 */
+/* 壁纸保持清晰，文字对比度由内容区的玻璃底色保证。 */
 body[data-bg="acg"], body[data-bg="bing"]{
   --glass:rgba(14,19,32,.78);
   --glass-strong:rgba(15,20,34,.88);
-  --scrim:rgba(7,10,20,.46);
 }
 [data-theme="light"] body[data-bg="acg"], [data-theme="light"] body[data-bg="bing"]{
   --glass:rgba(255,255,255,.85);
   --glass-strong:rgba(255,255,255,.92);
-  --scrim:rgba(242,246,252,.42);
 }
 
 /* 关闭背景：回归干净纯色 */
@@ -72,234 +70,155 @@ code{
   background:var(--bg);
 }
 .bg-photo{
-  position:absolute; inset:-14px;
+  position:absolute; inset:0;
   background-size:cover; background-position:center; background-repeat:no-repeat;
-  opacity:0; transform:scale(1.03);
-  transition:opacity .65s ease, transform .8s ease;
-  filter:blur(2px) saturate(1.08);
+  opacity:0; transition:opacity .65s ease;
 }
 body[data-bg="acg"] .bg-photo.ready,
 body[data-bg="bing"] .bg-photo.ready{
-  opacity:1; transform:scale(1);
-}
-.bg-desk{
-  position:absolute; inset:0;
-  opacity:0; transition:opacity .5s ease;
-}
-body[data-bg="desk"] .bg-desk{opacity:1}
-.desk-svg{
-  width:100%; height:100%; display:block;
+  opacity:1;
 }
 .bg-scrim{
   position:absolute; inset:0;
-  background:var(--scrim);
-  transition:background .45s ease;
+  background:rgb(var(--scrim) / var(--bg-shade,0%));
+  -webkit-backdrop-filter:var(--bg-filter,none);
+  backdrop-filter:var(--bg-filter,none);
 }
 
-/* ---------- 动态书桌：分时段光照与色调 ---------- */
-/* 通用静态件配色 */
-.desk-svg .skin{fill:#ffe5d0}
-.desk-svg .hair-back{fill:#43384a}
-.desk-svg .hair-front{fill:#514359}
-.desk-svg .ahoge{stroke:#514359}
-.desk-svg .eye-iris{fill:#3c3248}
-.desk-svg .sweater{fill:#7aa0d8}
-.desk-svg .sweater-sleeve{fill:#6c92cb}
-.desk-svg .chair-back{fill:#c79f78}
-.desk-svg .leaf{fill:#6db088}
-.desk-svg .pot{fill:#d98c72}
-.desk-svg .pot-rim{fill:#e49d85}
-.desk-svg .mug-body{fill:#f6efe6;stroke:#f6efe6}
-.desk-svg .mug-coffee{fill:#8c5a3c}
-.desk-svg .lamp-arm{stroke:#56627a}
-.desk-svg .lamp-joint{fill:#7b88a1}
-.desk-svg .lamp-base{fill:#465166}
-.desk-svg .lamp-shade{fill:#5f799e}
-.desk-svg .clock-body{fill:#e29a7a}
-.desk-svg .clock-face{fill:#fff8ee}
-.desk-svg .steam{stroke:rgba(255,255,255,.55)}
+/* 海湾自习室：只在选中书桌时加载当前时段的原画 */
+.bg-desk, #desk-preview{display:none}
+body[data-bg="desk"] .bg-desk{
+  display:block; aspect-ratio:1672/941;
+  background:var(--scene) center / 100% 100% no-repeat;
+}
+@media (min-width:1672px){
+  .bg-desk{image-rendering:pixelated}
+}
+body[data-tod="night"]{--scene:url("desk/night.webp");--lid:#ffcab6}
+body[data-tod="sunset"]{--scene:url("desk/sunset.webp");--lid:#ffc1a1}
+body[data-tod="dawn"]{--scene:url("desk/dawn.webp");--lid:#ffd5c3}
+body[data-tod="day"]{--scene:url("desk/day.webp");--lid:#ffdbc3}
+.bg-stage .bg-desk{
+  position:absolute; right:0;
+  width:clamp(100%,calc((100vh - 76px) * 1672 / 941),108%);
+  /* 普通屏贴底，超宽屏按眼睛的高度裁切。 */
+  top:min(76px,max(calc(100% - 56.28vw),calc(60% - 33.77vw)));
+}
+.desk-effects{display:block;width:100%;height:100%;opacity:0}
+body[data-bg="desk"]{
+  --glass:rgba(15,20,43,.84);
+  --glass-strong:rgba(16,21,43,.89);
+  --glass-topbar:rgba(12,16,37,.85);
+}
+[data-theme="light"] body[data-bg="desk"]{
+  --glass:rgba(252,252,255,.88);
+  --glass-strong:rgba(255,255,255,.92);
+  --glass-topbar:rgba(248,250,255,.89);
+}
+body:is([data-bg="desk"],[data-bg="acg"],[data-bg="bing"]) :is(.study-top,.list-tools,.list-info,#studytools){
+  background:var(--glass-strong);padding:10px 12px;border-radius:14px;
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+}
+body[data-bg="desk"] #desk-preview{
+  display:grid;place-items:center;margin-left:auto;padding:0 12px;
+  background:none;border:0;color:var(--dim);cursor:zoom-in;
+}
+body[data-bg="desk"] #desk-preview:hover{color:var(--txt)}
+#desk-panorama{
+  padding:0;border:none;background:#080c20;
+  width:100%;height:100%;max-width:none;max-height:none;overflow:hidden;
+}
+#desk-panorama[open]{display:grid;place-items:center;cursor:zoom-out}
+#desk-panorama .bg-desk{width:min(100vw,calc(100dvh * 1672 / 941))}
+#desk-panorama button{
+  position:absolute;right:14px;top:calc(14px + env(safe-area-inset-top));
+  border:1px solid #ffffff61;border-radius:50%;color:#fff;background:#0c1025ad;
+  width:36px;height:36px;font-size:21px;line-height:1;cursor:pointer;
+}
+html:has(#desk-panorama[open]){overflow:hidden}
 
-/* 1. 清晨 Dawn (05:30 - 08:30) */
-body[data-tod="dawn"] .sky-top{stop-color:#7d9bd6}
-body[data-tod="dawn"] .sky-mid{stop-color:#f3b8c0}
-body[data-tod="dawn"] .sky-bot{stop-color:#ffe4b8}
-body[data-tod="dawn"] .wall-top{stop-color:#f6ebe6}
-body[data-tod="dawn"] .wall-bot{stop-color:#ead9d2}
-body[data-tod="dawn"] .desk-top-a{stop-color:#deb792}
-body[data-tod="dawn"] .desk-top-b{stop-color:#c69b75}
-body[data-tod="dawn"] .desk-edge{fill:#b68b66}
-body[data-tod="dawn"] .win-frame{stroke:#f8f3ee}
-body[data-tod="dawn"] .win-sill{fill:#e8d8cc}
-body[data-tod="dawn"] .shelf-wood{fill:#caa17e}
-body[data-tod="dawn"] .curtain{fill:rgba(255,248,242,.62)}
-body[data-tod="dawn"] .curtain-rod{fill:#b08b6f}
-body[data-tod="dawn"] .horizon-far{fill:#c8a4b8;opacity:.55}
-body[data-tod="dawn"] .horizon-near{fill:#a8879f;opacity:.45}
-body[data-tod="dawn"] .sun-core{stop-color:#fff5d6}
-body[data-tod="dawn"] .sun-halo{stop-color:#ffb58a}
-body[data-tod="dawn"] .sun-disc{fill:#fff4cf}
-body[data-tod="dawn"] .cloud{fill:#fff2eb;opacity:.85}
-body[data-tod="dawn"] .celestial-sun{opacity:1;transform:translateY(48px)}
-body[data-tod="dawn"] .celestial-night{opacity:0}
-body[data-tod="dawn"] .beam-a{stop-color:#ffd8a6;stop-opacity:.26}
-body[data-tod="dawn"] .beam-b{stop-color:#ffd8a6;stop-opacity:0}
-body[data-tod="dawn"] .ambient-wash{fill:#ffd6b8;opacity:.22}
-body[data-tod="dawn"] .lamp-light{opacity:0}
-body[data-tod="dawn"] .lamp-bulb{fill:#dce3ee;opacity:.45}
-body[data-tod="dawn"] .mote{fill:#fff4d8;opacity:.6}
-
-/* 2. 白天 Day (08:30 - 16:30) */
-body[data-tod="day"] .sky-top{stop-color:#5ba5e8}
-body[data-tod="day"] .sky-mid{stop-color:#93ccf5}
-body[data-tod="day"] .sky-bot{stop-color:#dff3ff}
-body[data-tod="day"] .wall-top{stop-color:#f2f5f9}
-body[data-tod="day"] .wall-bot{stop-color:#e4eaf2}
-body[data-tod="day"] .desk-top-a{stop-color:#e2be96}
-body[data-tod="day"] .desk-top-b{stop-color:#cba279}
-body[data-tod="day"] .desk-edge{fill:#bc9169}
-body[data-tod="day"] .win-frame{stroke:#ffffff}
-body[data-tod="day"] .win-sill{fill:#e4e9f0}
-body[data-tod="day"] .shelf-wood{fill:#cfa57e}
-body[data-tod="day"] .curtain{fill:rgba(255,255,255,.68)}
-body[data-tod="day"] .curtain-rod{fill:#9da9bc}
-body[data-tod="day"] .horizon-far{fill:#8cb5d9;opacity:.5}
-body[data-tod="day"] .horizon-near{fill:#6e9bc2;opacity:.42}
-body[data-tod="day"] .sun-core{stop-color:#ffffff}
-body[data-tod="day"] .sun-halo{stop-color:#ffe799}
-body[data-tod="day"] .sun-disc{fill:#fffbe0}
-body[data-tod="day"] .cloud{fill:#ffffff;opacity:.92}
-body[data-tod="day"] .celestial-sun{opacity:1;transform:translateY(-14px)}
-body[data-tod="day"] .celestial-night{opacity:0}
-body[data-tod="day"] .beam-a{stop-color:#fff8dc;stop-opacity:.32}
-body[data-tod="day"] .beam-b{stop-color:#fff8dc;stop-opacity:0}
-body[data-tod="day"] .ambient-wash{fill:#d7ecff;opacity:.25}
-body[data-tod="day"] .lamp-light{opacity:0}
-body[data-tod="day"] .lamp-bulb{fill:#dce3ee;opacity:.45}
-body[data-tod="day"] .mote{fill:#ffffff;opacity:.7}
-
-/* 3. 黄昏 Sunset (16:30 - 19:00) */
-body[data-tod="sunset"] .sky-top{stop-color:#3a3268}
-body[data-tod="sunset"] .sky-mid{stop-color:#b8586e}
-body[data-tod="sunset"] .sky-bot{stop-color:#f7a25c}
-body[data-tod="sunset"] .wall-top{stop-color:#32283d}
-body[data-tod="sunset"] .wall-bot{stop-color:#241d2e}
-body[data-tod="sunset"] .desk-top-a{stop-color:#7d5748}
-body[data-tod="sunset"] .desk-top-b{stop-color:#5c3e34}
-body[data-tod="sunset"] .desk-edge{fill:#4c322a}
-body[data-tod="sunset"] .win-frame{stroke:#463750}
-body[data-tod="sunset"] .win-sill{fill:#523e4d}
-body[data-tod="sunset"] .shelf-wood{fill:#6b4b42}
-body[data-tod="sunset"] .curtain{fill:rgba(247,196,174,.28)}
-body[data-tod="sunset"] .curtain-rod{fill:#5a4654}
-body[data-tod="sunset"] .horizon-far{fill:#583052;opacity:.7}
-body[data-tod="sunset"] .horizon-near{fill:#3b203d;opacity:.8}
-body[data-tod="sunset"] .sun-core{stop-color:#ffe3a3}
-body[data-tod="sunset"] .sun-halo{stop-color:#ff7e47}
-body[data-tod="sunset"] .sun-disc{fill:#ffd384}
-body[data-tod="sunset"] .cloud{fill:#f7a88e;opacity:.68}
-body[data-tod="sunset"] .celestial-sun{opacity:.95;transform:translateY(96px)}
-body[data-tod="sunset"] .celestial-night{opacity:.28}
-body[data-tod="sunset"] .beam-a{stop-color:#ff9b54;stop-opacity:.22}
-body[data-tod="sunset"] .beam-b{stop-color:#ff9b54;stop-opacity:0}
-body[data-tod="sunset"] .ambient-wash{fill:#ff9a5a;opacity:.14}
-body[data-tod="sunset"] .lamp-light{opacity:.52}
-body[data-tod="sunset"] .lamp-bulb{fill:#ffe299;opacity:.92}
-body[data-tod="sunset"] .mote{fill:#ffd29c;opacity:.55}
-
-/* 4. 夜晚 Night (19:00 - 05:30) */
-body[data-tod="night"] .sky-top{stop-color:#0b1228}
-body[data-tod="night"] .sky-mid{stop-color:#152042}
-body[data-tod="night"] .sky-bot{stop-color:#24325c}
-body[data-tod="night"] .wall-top{stop-color:#171c2e}
-body[data-tod="night"] .wall-bot{stop-color:#111524}
-body[data-tod="night"] .desk-top-a{stop-color:#533e34}
-body[data-tod="night"] .desk-top-b{stop-color:#3a2b25}
-body[data-tod="night"] .desk-edge{fill:#2d211d}
-body[data-tod="night"] .win-frame{stroke:#252d44}
-body[data-tod="night"] .win-sill{fill:#2c334a}
-body[data-tod="night"] .shelf-wood{fill:#4a3731}
-body[data-tod="night"] .curtain{fill:rgba(130,152,204,.18)}
-body[data-tod="night"] .curtain-rod{fill:#333c54}
-body[data-tod="night"] .horizon-far{fill:#141b36;opacity:.85}
-body[data-tod="night"] .horizon-near{fill:#0e1429;opacity:.92}
-body[data-tod="night"] .cloud{opacity:0}
-body[data-tod="night"] .celestial-sun{opacity:0}
-body[data-tod="night"] .celestial-night{opacity:1}
-body[data-tod="night"] .beam-a{stop-color:#000000;stop-opacity:0}
-body[data-tod="night"] .beam-b{stop-color:#000000;stop-opacity:0}
-body[data-tod="night"] .ambient-wash{fill:#ffb85c;opacity:.14}
-body[data-tod="night"] .lamp-light{opacity:1}
-body[data-tod="night"] .lamp-bulb{fill:#ffeaad;opacity:1}
-body[data-tod="night"] .mote{fill:#ffe4a0;opacity:.62}
-
-/* ---------- 动态书桌细腻动画 ---------- */
-.celestial-sun, .celestial-night, .lamp-light, .cloud{transition:opacity .8s ease, transform .8s ease}
-.cloud-1{animation:cloudDrift 34s linear infinite}
-.cloud-2{animation:cloudDrift 46s linear infinite reverse}
-@keyframes cloudDrift{0%{transform:translateX(-35px)}50%{transform:translateX(45px)}100%{transform:translateX(-35px)}}
-
-.star{fill:#fff7d6;animation:twinkle 3.4s ease-in-out infinite}
-.star.s2,.star.s5,.star.s8{animation-delay:1.1s}
-.star.s3,.star.s6,.star.s9{animation-delay:2.2s}
-@keyframes twinkle{0%,100%{opacity:.35;transform:scale(.85)}50%{opacity:1;transform:scale(1.15)}}
-
-.meteor{opacity:0;animation:meteorShoot 11s ease-out infinite}
-@keyframes meteorShoot{
-  0%,82%{opacity:0;transform:translate(40px,-24px)}
-  85%{opacity:.95}
-  91%{opacity:0;transform:translate(-95px,62px)}
-  100%{opacity:0}
+/* 桌面保留右侧书桌，窄屏把进度放到人物旁边。 */
+@media (min-width:740px){
+  body[data-bg="desk"] main{
+    width:clamp(510px,47vw,720px);
+    margin-right:max(28vw,calc(50% - 360px));
+  }
+}
+/* 高屏用同一张画的柔光延续桌面色彩。 */
+@media (min-height:calc(108vw * 941 / 1672 + 76px)), (max-width:739px){
+  body[data-bg="desk"] .bg-stage::before{
+    content:"";position:absolute;inset:-40px;
+    background:var(--scene) center bottom / cover;
+    filter:blur(40px);opacity:.5;
+  }
+  .bg-stage .bg-desk{mask-image:linear-gradient(black 84%,transparent)}
+}
+@media (max-width:739px){
+  body[data-bg="desk"]{--scene-width:max(520px,min(154vw,740px))}
+  .bg-stage .bg-desk{
+    width:var(--scene-width);
+    top:calc(env(safe-area-inset-top) + 92px - var(--scene-width) * .16);
+  }
+  body[data-bg="desk"] .hero{
+    width:52%; padding:25px 8px 22px;
+    min-height:max(151px,calc(var(--scene-width) * .32 - 25px));
+    display:grid;align-content:center;
+  }
+  body[data-bg="desk"] .hero-sub{display:none}
+  body[data-bg="desk"] .hero-num{font-size:clamp(25px,8vw,40px)}
+  body[data-bg="desk"] .hero-num small{font-size:14px}
+  body[data-bg="desk"] .tab{padding-inline:clamp(8px,3vw,13px)}
 }
 
-.curtain-l{transform-origin:108px 78px;animation:curtainSway 7s ease-in-out infinite}
-.curtain-r{transform-origin:620px 78px;animation:curtainSway 8s ease-in-out infinite reverse}
-@keyframes curtainSway{0%,100%{transform:skewX(0deg)}50%{transform:skewX(1.8deg)}}
-
-.plant .leaf{transform-origin:28px 38px;animation:leafSway 5.6s ease-in-out infinite}
-.plant .leaf-2{animation-delay:1.2s}
-@keyframes leafSway{0%,100%{transform:rotate(0deg)}50%{transform:rotate(2.4deg)}}
-
-.steam-1{animation:steamRise 4.2s ease-in-out infinite}
-.steam-2{animation:steamRise 4.8s ease-in-out 1.6s infinite}
+/* 局部逐帧动作。关闭背景或减少动态效果时不运行动画。 */
+body:not([data-tod="night"]) .night-sky{display:none}
+body:is([data-tod="day"],[data-tod="dawn"]) .desk-lights{opacity:.38}
+@media (prefers-reduced-motion:no-preference){
+  .desk-effects{opacity:1}
+  .desk-effects .pulse{animation:lamplight 4.3s ease-in-out infinite alternate}
+  .desk-effects .shine{
+    transform-box:fill-box;transform-origin:center;
+    animation:twinkle 5s steps(6) infinite;
+  }
+  .desk-effects .slow{animation-duration:6.7s;animation-delay:-2.8s}
+  .desk-effects .shooting-star{animation:meteor 16s linear infinite}
+  .desk-effects .steam{animation:steamRise 4.2s steps(24) infinite}
+  .desk-effects .late{animation-delay:-2.1s}
+  .desk-effects .sea use{animation:ripple 3s steps(14) infinite}
+  .desk-effects .dust rect{animation:drift 8s linear infinite}
+  .desk-effects :is(.dust,.sea) > :nth-child(even){animation-delay:-1.7s}
+  .desk-effects :is(.dust,.sea) > :nth-child(3n){animation-delay:-4.1s}
+  .desk-effects :is(.dust,.sea) > :nth-child(4n){animation-delay:-6.5s}
+  .desk-effects .blink{animation:blink 9.6s steps(1) infinite}
+}
+@keyframes blink{
+  0%,34.5%,80%,100%{opacity:0}
+  33%,78.4%{opacity:1}
+}
+@keyframes lamplight{from{opacity:.06}to{opacity:.52}}
+@keyframes twinkle{
+  0%,40%,67%,100%{opacity:0;transform:scale(.15)}
+  53%{opacity:1;transform:scale(1)}
+}
+@keyframes meteor{
+  0%,80%{opacity:0;transform:translate(1130px,105px)}
+  81.5%{opacity:.96}
+  86%,100%{opacity:0;transform:translate(775px,214px)}
+}
 @keyframes steamRise{
-  0%{opacity:0;transform:translateY(8px)}
-  35%{opacity:.58}
-  80%{opacity:.22}
-  100%{opacity:0;transform:translateY(-18px)}
+  from{opacity:0;transform:translate(0,8px)}
+  40%{opacity:.44}
+  to{opacity:0;transform:translate(12px,-50px)}
 }
-
-.chibi-body{transform-origin:92px 176px;animation:breathe 4.4s ease-in-out infinite}
-@keyframes breathe{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.4px)}}
-
-.chibi-head{transform-origin:92px 118px;animation:headBob 6.2s ease-in-out infinite}
-@keyframes headBob{0%,100%{transform:rotate(0deg)}45%{transform:rotate(-2.2deg)}75%{transform:rotate(1.4deg)}}
-
-.ahoge{transform-origin:94px 14px;animation:ahogeWag 3.2s ease-in-out infinite}
-@keyframes ahogeWag{0%,100%{transform:rotate(0deg)}50%{transform:rotate(7deg)}}
-
-.chibi-eyes{transform-origin:92px 76px;animation:blink 4.8s ease-in-out infinite}
-@keyframes blink{0%,44%,48%,100%{transform:scaleY(1)}46%{transform:scaleY(.08)}}
-
-.chibi-write{transform-origin:136px 168px;animation:writeMove 2.2s ease-in-out infinite}
-@keyframes writeMove{
-  0%,100%{transform:translate(0,0) rotate(0deg)}
-  25%{transform:translate(-4px,1px) rotate(-3deg)}
-  50%{transform:translate(-8px,-1px) rotate(2deg)}
-  75%{transform:translate(-3px,2px) rotate(-2deg)}
+@keyframes ripple{
+  from{opacity:0;transform:translateX(-12px)}
+  43%{opacity:.95}
+  to{opacity:0;transform:translateX(15px)}
 }
-
-.mote{animation:moteFloat 9s ease-in-out infinite}
-.mote.m2{animation-delay:2s;animation-duration:11s}
-.mote.m3{animation-delay:4s;animation-duration:10s}
-.mote.m4{animation-delay:1.2s;animation-duration:12s}
-.mote.m5{animation-delay:3.2s;animation-duration:8.5s}
-@keyframes moteFloat{
-  0%,100%{transform:translate(0,0);opacity:.25}
-  50%{transform:translate(10px,-18px);opacity:.72}
-}
-
-@media (prefers-reduced-motion: reduce){
-  .desk-svg *{animation:none!important}
+@keyframes drift{
+  from{opacity:0;transform:translate(0,0)}
+  40%{opacity:.9;transform:translate(12px,-28px)}
+  to{opacity:0;transform:translate(-9px,-76px)}
 }
 
 /* ================= 顶栏 ================= */
@@ -320,21 +239,39 @@ body[data-tod="night"] .mote{fill:#ffe4a0;opacity:.62}
 }
 .brand-txt{font-weight:600;font-size:15px;letter-spacing:.3px}
 .brand-txt em{font-style:normal;color:var(--dim);font-weight:400;font-size:13px;margin-left:2px}
-.brand-actions{margin-left:auto;display:flex;align-items:center;gap:6px;min-width:0}
-
-.sync-pill{
-  display:inline-flex;align-items:center;gap:5px;
-  background:var(--card2);border:1px solid var(--line);border-radius:99px;
-  padding:4px 9px;font-size:11.5px;color:var(--dim);cursor:pointer;
-  white-space:nowrap;transition:border-color .15s, color .15s;
+.brand-actions{margin-left:auto;display:flex;align-items:center;gap:1px;min-width:0}
+@media (max-width:600px){
+  .brand{padding-inline:12px}
 }
-.sync-pill:hover{border-color:var(--line2);color:var(--txt)}
-.sync-dot{width:7px;height:7px;border-radius:99px;background:var(--dim2);flex:none;transition:background .25s}
-.sync-pill[data-state="ok"] .sync-dot{background:var(--good)}
-.sync-pill[data-state="dirty"] .sync-dot{background:var(--warn)}
-.sync-pill[data-state="syncing"] .sync-dot{background:var(--accent);animation:pulseDot 1s ease-in-out infinite}
-.sync-pill[data-state="err"] .sync-dot{background:var(--bad)}
-@keyframes pulseDot{0%,100%{opacity:1}50%{opacity:.35}}
+
+/* 44px 点击区域，云朵按钮的视觉高度与词库按钮对齐。 */
+.sync-pill{
+  position:relative;display:grid;place-items:center;flex:none;
+  width:44px;height:44px;margin-block:-7px;padding:0;
+  background:none;border:0;border-radius:50%;cursor:pointer;
+}
+.sync-pill::before{
+  content:"";position:absolute;inset:7px;border-radius:50%;
+  background:var(--card2);box-shadow:inset 0 0 0 1px var(--line);
+}
+.sync-pill:hover::before{box-shadow:inset 0 0 0 1px var(--line2)}
+.sync-pill:active::before{background:var(--line2)}
+.sync-pill:focus-visible{outline:2px solid var(--accent);outline-offset:-5px}
+.sync-icon{position:relative;width:19px;height:19px;color:var(--sync-color,var(--dim))}
+.sync-icon path{display:none}
+.sync-pill:not([data-state="syncing"]) .cloud-outline,
+.sync-pill[data-state="ok"] .cloud-check,
+.sync-pill[data-state="dirty"] .cloud-upload,
+.sync-pill[data-state="err"] .cloud-alert,
+.sync-pill[data-state="syncing"] .cloud-spin{display:block}
+.sync-pill[data-state="ok"]{--sync-color:var(--good)}
+.sync-pill[data-state="dirty"]{--sync-color:var(--warn)}
+.sync-pill[data-state="syncing"]{--sync-color:var(--accent)}
+.sync-pill[data-state="err"]{--sync-color:var(--bad)}
+@media (prefers-reduced-motion:no-preference){
+  .sync-pill[data-state="syncing"] .sync-icon{animation:syncRotate 1.3s linear infinite}
+}
+@keyframes syncRotate{to{transform:rotate(1turn)}}
 
 .deck-pill{
   display:inline-flex;align-items:center;gap:5px;
@@ -443,6 +380,12 @@ main{position:relative;z-index:2;max-width:720px;margin:0 auto;padding:16px 14px
   border-radius:10px;padding:8px 9px;font-size:13px;color:var(--txt);
 }
 .field input[type=range]{flex:1;accent-color:var(--accent)}
+#bg-effects{
+  display:grid;grid-template-columns:auto minmax(0,1fr) 44px;align-items:center;
+  gap:2px 12px;margin:10px 0;font-size:13px;color:var(--dim);
+}
+#bg-effects input{width:100%;height:34px;margin:0;accent-color:var(--accent);cursor:pointer}
+#bg-effects output{text-align:right;font-variant-numeric:tabular-nums;color:var(--txt)}
 .field input[type=text],.field input[type=password],.field input[type=search]{
   flex:1;background:var(--card2);border:1px solid var(--line);border-radius:10px;
   padding:8px 10px;font-size:13px;color:var(--txt);min-width:0;
@@ -677,7 +620,6 @@ kbd{
   .stat b{font-size:17px}
   .hero-num{font-size:38px}
   main{padding:12px 11px 44px}
-  .sync-pill span{display:none}
 }
 @media (min-width:760px){
   .card{min-height:300px;padding:32px 28px}

@@ -1,5 +1,6 @@
 # 把 index.html + style.css + app.js + data.js 打包成一个可离线打开的 HTML
-import re, os, json, gzip
+import base64, os, shutil
+from pathlib import Path
 html=open('www/index.html',encoding='utf-8').read()
 css=open('www/style.css',encoding='utf-8').read()
 app=open('www/app.js',encoding='utf-8').read()
@@ -9,11 +10,17 @@ data=open('www/data.js',encoding='utf-8').read()
 icon=open('www/icons/icon.svg',encoding='utf-8').read()
 out=html
 out=out.replace('<link rel="icon" href="icons/favicon-32.png" sizes="32x32">',
-                '<link rel="icon" href="data:image/svg+xml;base64,'+__import__('base64').b64encode(icon.encode()).decode()+'">')
+                '<link rel="icon" href="data:image/svg+xml;base64,'+base64.b64encode(icon.encode()).decode()+'">')
 out=out.replace('<link rel="apple-touch-icon" href="icons/icon-192.png">','')
 out=out.replace('<link rel="manifest" href="manifest.webmanifest">','')
 out=out.replace('<img class="logo" src="icons/icon.svg" alt="" width="26" height="26">',
-                '<img class="logo" src="data:image/svg+xml;base64,'+__import__('base64').b64encode(icon.encode()).decode()+'" alt="" width="26" height="26">')
+                '<img class="logo" src="data:image/svg+xml;base64,'+base64.b64encode(icon.encode()).decode()+'" alt="" width="26" height="26">')
+# 单文件离线使用四个时段的原画，部署版只按当前时段加载。
+desk_images = [Path('www/desk') / (tod + '.webp') for tod in ('dawn', 'day', 'sunset', 'night')]
+for image in desk_images:
+    src = image.relative_to('www').as_posix()
+    assert src in css, src
+    css = css.replace(src, 'data:image/webp;base64,' + base64.b64encode(image.read_bytes()).decode())
 out=out.replace('<link rel="stylesheet" href="style.css">', '<style>\n'+css+'\n</style>')
 out=out.replace('<script src="data.js"></script>', '<script>\n'+data+'\n</script>')
 out=out.replace('<script src="app.js"></script>', '<script>\n'+app+'\n</script>')
@@ -24,6 +31,9 @@ print('single file MB', os.path.getsize('dist/VocabPass.html')/1e6)
 
 # 分文件版（部署到 Cloudflare Pages 用这个目录内容）
 os.makedirs('dist/site', exist_ok=True)
+os.makedirs('dist/site/desk', exist_ok=True)
+for image in desk_images:
+    shutil.copyfile(image, Path('dist/site/desk') / image.name)
 for f in ['index.html','style.css','app.js','data.js','manifest.webmanifest']:
     open('dist/site/'+f,'w',encoding='utf-8').write(open('www/'+f,encoding='utf-8').read())
 os.makedirs('dist/site/icons', exist_ok=True)

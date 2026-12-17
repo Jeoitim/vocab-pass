@@ -11,280 +11,75 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="style.css">
 </head>
-<body data-bg="desk" data-tod="night">
+<body data-bg="desk">
 
 <!-- ================= 背景舞台：动态书桌 / 图床壁纸 / 对比度遮罩 ================= -->
 <div class="bg-stage" id="bg-stage" aria-hidden="true">
   <div class="bg-photo" id="bg-photo"></div>
 
-  <!-- 默认：二次元 Q 版小人温馨书桌动态学习场景（纯 HTML/SVG，随时间自动切换光照） -->
+  <!-- 海湾自习室。原画和动效共用同一个坐标系，裁切时一起移动。 -->
   <div class="bg-desk" id="bg-desk">
-    <svg class="desk-svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMax slice" xmlns="http://www.w3.org/2000/svg">
+    <svg class="desk-effects" viewBox="0 0 1672 941" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <defs>
-        <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" class="sky-top"/>
-          <stop offset="58%" class="sky-mid"/>
-          <stop offset="100%" class="sky-bot"/>
-        </linearGradient>
-        <linearGradient id="wallGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" class="wall-top"/>
-          <stop offset="100%" class="wall-bot"/>
-        </linearGradient>
-        <linearGradient id="deskTopGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" class="desk-top-a"/>
-          <stop offset="100%" class="desk-top-b"/>
-        </linearGradient>
-        <linearGradient id="sunBeamGrad" x1="0.2" y1="0" x2="0.8" y2="1">
-          <stop offset="0%" class="beam-a"/>
-          <stop offset="100%" class="beam-b"/>
-        </linearGradient>
-        <radialGradient id="lampCone" cx="0.5" cy="0.08" r="0.72">
-          <stop offset="0%" stop-color="#ffe5a3" stop-opacity="0.62"/>
-          <stop offset="48%" stop-color="#ffb85c" stop-opacity="0.22"/>
-          <stop offset="100%" stop-color="#ff9f43" stop-opacity="0"/>
+        <radialGradient id="honey">
+          <stop stop-color="#fffbd6"/>
+          <stop offset=".3" stop-color="#ffcb5b" stop-opacity=".56"/>
+          <stop offset="1" stop-color="#ff8a32" stop-opacity="0"/>
         </radialGradient>
-        <radialGradient id="moonGlow" cx="0.5" cy="0.5" r="0.5">
-          <stop offset="0%" stop-color="#fff4c4" stop-opacity="0.55"/>
-          <stop offset="100%" stop-color="#fff4c4" stop-opacity="0"/>
-        </radialGradient>
-        <radialGradient id="sunGlow" cx="0.5" cy="0.5" r="0.5">
-          <stop offset="0%" class="sun-core" stop-opacity="0.9"/>
-          <stop offset="55%" class="sun-halo" stop-opacity="0.32"/>
-          <stop offset="100%" class="sun-halo" stop-opacity="0"/>
-        </radialGradient>
-        <clipPath id="winClip">
-          <rect x="118" y="88" width="492" height="394" rx="14"/>
-        </clipPath>
+        <path id="glint" d="M-1-12h2v7h2v3h6v3H3v3H1v7h-2V4h-2V1h-6v-3h6v-3h2z"/>
+        <path id="wave" d="M0 0h19v2H0zM23 0h4v2h-4zM9 6h7v2H9z"/>
+        <path id="wisp" d="M400 679v-9h-6v-4h-6v-9h7v-5h9v-6h9v-10h-5v-5h-8"/>
       </defs>
-
-      <!-- 室内墙面 -->
-      <rect width="1440" height="900" fill="url(#wallGrad)"/>
-
-      <!-- 墙面暖色氛围反光 -->
-      <ellipse class="ambient-wash" cx="1050" cy="480" rx="520" ry="340"/>
-
-      <!-- 左侧大窗户 -->
-      <g class="window-group">
-        <!-- 窗外天空 -->
-        <rect x="118" y="88" width="492" height="394" rx="14" fill="url(#skyGrad)"/>
-
-        <g clip-path="url(#winClip)">
-          <!-- 远景柔和山丘/城市剪影 -->
-          <path class="horizon-far" d="M110 420 Q230 362 355 402 T620 390 L620 490 L110 490 Z"/>
-          <path class="horizon-near" d="M110 448 Q265 408 425 438 T620 430 L620 490 L110 490 Z"/>
-
-          <!-- 白天/清晨/黄昏的太阳 -->
-          <g class="celestial-sun">
-            <circle cx="486" cy="196" r="92" fill="url(#sunGlow)"/>
-            <circle class="sun-disc" cx="486" cy="196" r="30"/>
-          </g>
-
-          <!-- 飘动白云（清晨/白天/黄昏） -->
-          <g class="clouds">
-            <g class="cloud cloud-1">
-              <ellipse cx="220" cy="178" rx="46" ry="18"/>
-              <ellipse cx="250" cy="168" rx="34" ry="20"/>
-              <ellipse cx="282" cy="180" rx="36" ry="15"/>
-            </g>
-            <g class="cloud cloud-2">
-              <ellipse cx="420" cy="252" rx="40" ry="14"/>
-              <ellipse cx="448" cy="244" rx="30" ry="16"/>
-              <ellipse cx="476" cy="254" rx="28" ry="12"/>
-            </g>
-          </g>
-
-          <!-- 夜间星空与弯月 -->
-          <g class="celestial-night">
-            <circle cx="482" cy="176" r="70" fill="url(#moonGlow)"/>
-            <path d="M494 146 A30 30 0 1 0 512 198 A24 24 0 1 1 494 146 Z" fill="#fff6d1"/>
-            <g class="stars">
-              <circle class="star s1" cx="172" cy="142" r="2.2"/>
-              <circle class="star s2" cx="238" cy="126" r="1.6"/>
-              <circle class="star s3" cx="294" cy="174" r="2.5"/>
-              <circle class="star s4" cx="352" cy="134" r="1.8"/>
-              <circle class="star s5" cx="412" cy="158" r="2.0"/>
-              <circle class="star s6" cx="198" cy="224" r="1.7"/>
-              <circle class="star s7" cx="268" cy="258" r="2.1"/>
-              <circle class="star s8" cx="378" cy="222" r="1.5"/>
-              <circle class="star s9" cx="548" cy="136" r="2.2"/>
-              <circle class="star s10" cx="562" cy="238" r="1.7"/>
-            </g>
-            <!-- 偶发流星 -->
-            <line class="meteor" x1="360" y1="120" x2="292" y2="164" stroke="#fff7d6" stroke-width="2" stroke-linecap="round"/>
-          </g>
+      <g fill="url(#honey)" class="desk-lights">
+        <circle class="pulse" cx="418" cy="292" r="32"/>
+        <circle class="pulse late" cx="209" cy="434" r="55"/>
+        <circle class="pulse" cx="38" cy="749" r="94"/>
+        <circle class="pulse late" cx="1575" cy="358" r="104"/>
+        <circle class="pulse" cx="1462" cy="142" r="46"/>
+        <circle class="pulse late" cx="210" cy="109" r="44"/>
+      </g>
+      <g fill="#fffde4" shape-rendering="crispEdges">
+        <use href="#glint" x="1483" y="430" class="shine"/>
+        <use href="#glint" x="1500" y="475" class="shine late"/>
+        <use href="#glint" x="222" y="397" class="shine late"/>
+        <use href="#glint" x="148" y="256" class="shine slow"/>
+        <use href="#glint" x="1214" y="850" class="shine late"/>
+        <use href="#glint" x="1352" y="571" class="shine slow"/>
+        <g class="night-sky">
+          <use href="#glint" x="585" y="210" class="shine"/>
+          <use href="#glint" x="420" y="166" class="shine slow"/>
+          <use href="#glint" x="1121" y="174" class="shine late"/>
+          <path class="shooting-star" d="M0 0h10v-3h9v-3h9v-3h10v-3h10v-2h12v-2H46v2H35v3H25v3H15v3H5v2H0z"/>
         </g>
-
-        <!-- 窗框与窗棂 -->
-        <rect x="118" y="88" width="492" height="394" rx="14" fill="none" class="win-frame" stroke-width="14"/>
-        <line x1="364" y1="88" x2="364" y2="482" class="win-frame" stroke-width="8"/>
-        <line x1="118" y1="304" x2="610" y2="304" class="win-frame" stroke-width="8"/>
-        <!-- 窗台 -->
-        <rect x="98" y="476" width="532" height="18" rx="6" class="win-sill"/>
-
-        <!-- 微拂的半透明纱帘 -->
-        <path class="curtain curtain-l" d="M108 78 L184 78 Q166 245 192 486 L108 486 Z"/>
-        <path class="curtain curtain-r" d="M544 78 L620 78 L620 486 L536 486 Q562 245 544 78 Z"/>
-        <rect x="94" y="72" width="540" height="8" rx="4" class="curtain-rod"/>
-
-        <!-- 窗台小绿植 -->
-        <g class="plant" transform="translate(154, 412)">
-          <path class="leaf leaf-1" d="M26 38 Q4 12 16 2 Q32 10 30 38 Z"/>
-          <path class="leaf leaf-2" d="M30 38 Q56 8 44 0 Q26 10 28 38 Z"/>
-          <path class="leaf leaf-3" d="M28 40 Q28 4 28 4 Q16 18 28 40 Z"/>
-          <path class="pot" d="M12 36 L44 36 L39 64 L17 64 Z"/>
-          <rect x="9" y="33" width="38" height="7" rx="3" class="pot-rim"/>
+        <g class="sea">
+          <use href="#wave" x="401" y="551"/>
+          <use href="#wave" x="475" y="575"/>
+          <use href="#wave" x="595" y="515"/>
+          <use href="#wave" x="825" y="493"/>
+          <use href="#wave" x="893" y="593"/>
+          <use href="#wave" x="1081" y="532"/>
+          <use href="#wave" x="1151" y="479"/>
+          <use href="#wave" x="1187" y="556"/>
+        </g>
+        <g class="dust">
+          <rect x="105" y="558" width="4" height="4"/>
+          <rect x="257" y="592" width="5" height="5"/>
+          <rect x="345" y="713" width="4" height="4"/>
+          <rect x="1280" y="644" width="5" height="5"/>
+          <rect x="1487" y="371" width="4" height="4"/>
+          <rect x="1620" y="656" width="5" height="5"/>
+          <rect x="1570" y="735" width="3" height="3"/>
         </g>
       </g>
-
-      <!-- 斜射阳光光束（清晨/白天/黄昏可见） -->
-      <polygon class="sun-beam" points="140,120 600,120 1080,680 340,680" fill="url(#sunBeamGrad)"/>
-
-      <!-- 右上角温馨书架 & 挂画装饰 -->
-      <g class="wall-shelf" transform="translate(960, 148)">
-        <rect x="0" y="92" width="320" height="14" rx="5" class="shelf-wood"/>
-        <!-- 书架上的书 -->
-        <rect x="24" y="24" width="22" height="68" rx="3" fill="#6b8fd4"/>
-        <rect x="49" y="34" width="18" height="58" rx="3" fill="#d98c7a"/>
-        <rect x="70" y="18" width="26" height="74" rx="3" fill="#77b39b"/>
-        <rect x="100" y="30" width="20" height="62" rx="3" fill="#e5b96b"/>
-        <rect x="124" y="38" width="18" height="54" rx="3" fill="#9a86cc" transform="rotate(-7 133 92)"/>
-        <!-- 小闹钟 -->
-        <g transform="translate(222, 42)">
-          <circle cx="24" cy="28" r="22" class="clock-body"/>
-          <circle cx="24" cy="28" r="16" class="clock-face"/>
-          <line x1="24" y1="28" x2="24" y2="18" stroke="#4a5568" stroke-width="2.4" stroke-linecap="round"/>
-          <line x1="24" y1="28" x2="32" y2="30" stroke="#4a5568" stroke-width="2" stroke-linecap="round"/>
-          <circle cx="24" cy="28" r="2" fill="#e07a5f"/>
-        </g>
+      <g stroke="#fff5dc" fill="none" stroke-width="5">
+        <use href="#wisp" class="steam"/>
+        <use href="#wisp" class="steam late"/>
       </g>
-
-      <!-- 桌面与前景学习场景 -->
-      <g class="desk-scene">
-        <!-- 书桌桌面 -->
-        <path d="M0 644 L1440 644 L1440 900 L0 900 Z" fill="url(#deskTopGrad)"/>
-        <rect x="0" y="644" width="1440" height="10" class="desk-edge"/>
-
-        <!-- 桌面左侧堆叠书本 -->
-        <g transform="translate(116, 566)">
-          <rect x="0" y="54" width="152" height="26" rx="5" fill="#5e7eb8"/>
-          <rect x="8" y="59" width="136" height="4" rx="2" fill="rgba(255,255,255,.25)"/>
-          <rect x="14" y="30" width="136" height="24" rx="5" fill="#d98c7a"/>
-          <rect x="26" y="8" width="118" height="22" rx="5" fill="#7bb39b"/>
-        </g>
-
-        <!-- 暖光护眼台灯（右侧） -->
-        <g class="lamp" transform="translate(1126, 358)">
-          <!-- 灯光光锥（夜晚与黄昏点亮） -->
-          <polygon class="lamp-light" points="56,118 -270,380 260,380" fill="url(#lampCone)"/>
-          <!-- 灯杆与底座 -->
-          <path d="M124 286 L154 156 L82 96" fill="none" class="lamp-arm" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="154" cy="156" r="7" class="lamp-joint"/>
-          <ellipse cx="122" cy="292" rx="52" ry="12" class="lamp-base"/>
-          <!-- 灯罩 -->
-          <path d="M56 76 L108 112 L34 140 L18 106 Z" class="lamp-shade"/>
-          <!-- 灯泡暖芯 -->
-          <ellipse class="lamp-bulb" cx="62" cy="122" rx="18" ry="8" transform="rotate(-18 62 122)"/>
-        </g>
-
-        <!-- 冒热气的马克杯 -->
-        <g class="mug" transform="translate(888, 578)">
-          <path class="steam steam-1" d="M18 -6 Q10 -22 20 -38 T18 -64" fill="none" stroke-width="3" stroke-linecap="round"/>
-          <path class="steam steam-2" d="M34 -10 Q42 -26 32 -42 T36 -68" fill="none" stroke-width="2.6" stroke-linecap="round"/>
-          <path d="M50 24 Q68 24 68 40 Q68 56 50 56" fill="none" class="mug-body" stroke-width="6"/>
-          <rect x="4" y="10" width="48" height="58" rx="12" class="mug-body"/>
-          <ellipse cx="28" cy="12" rx="22" ry="6" class="mug-coffee"/>
-        </g>
-
-        <!-- ================= Q 版二次元学习小人（核心主角，居中偏右清晰可见） ================= -->
-        <g class="chibi" transform="translate(972, 466)">
-          <!-- 椅子靠背 -->
-          <rect x="28" y="88" width="128" height="106" rx="28" class="chair-back"/>
-
-          <!-- 呼吸起伏的身体组 -->
-          <g class="chibi-body">
-            <!-- 宽松温暖针织毛衣 -->
-            <path d="M36 176 Q42 122 92 122 Q142 122 148 176 Z" class="sweater"/>
-            <!-- 白色小领口 -->
-            <path d="M72 124 Q92 140 112 124 Q92 132 72 124 Z" fill="#fff7ee"/>
-
-            <!-- 左手撑在书本上 -->
-            <ellipse cx="48" cy="170" rx="18" ry="12" class="skin"/>
-            <ellipse cx="44" cy="166" rx="14" ry="10" class="sweater-sleeve"/>
-
-            <!-- 头部组（轻微点头思考节奏） -->
-            <g class="chibi-head">
-              <!-- 后发（蓬松柔和深栗/靛棕色） -->
-              <ellipse cx="92" cy="68" rx="64" ry="58" class="hair-back"/>
-              <path d="M32 78 Q24 112 42 124 Q58 110 54 88 Z" class="hair-back"/>
-              <path d="M152 78 Q160 112 142 124 Q126 110 130 88 Z" class="hair-back"/>
-
-              <!-- 会轻轻晃动的呆毛 -->
-              <path class="ahoge" d="M90 12 Q84 -10 106 -6 Q94 4 98 14" fill="none" stroke-width="5.5" stroke-linecap="round"/>
-
-              <!-- 圆润 Q 版脸蛋 -->
-              <ellipse cx="92" cy="76" rx="52" ry="46" class="skin"/>
-
-              <!-- 小耳朵 -->
-              <circle cx="40" cy="80" r="9" class="skin"/>
-              <circle cx="144" cy="80" r="9" class="skin"/>
-
-              <!-- 柔和腮红 -->
-              <ellipse cx="62" cy="88" rx="10" ry="5.5" fill="#ff9ca8" opacity="0.45"/>
-              <ellipse cx="122" cy="88" rx="10" ry="5.5" fill="#ff9ca8" opacity="0.45"/>
-
-              <!-- 眼睛（带自然眨眼动画与高光） -->
-              <g class="chibi-eyes">
-                <g transform="translate(72, 76)">
-                  <ellipse cx="0" cy="0" rx="6.2" ry="7.8" class="eye-iris"/>
-                  <circle cx="-2" cy="-2.6" r="2.3" fill="#ffffff"/>
-                  <circle cx="2" cy="2.6" r="1.1" fill="#ffffff" opacity="0.8"/>
-                </g>
-                <g transform="translate(112, 76)">
-                  <ellipse cx="0" cy="0" rx="6.2" ry="7.8" class="eye-iris"/>
-                  <circle cx="-2" cy="-2.6" r="2.3" fill="#ffffff"/>
-                  <circle cx="2" cy="2.6" r="1.1" fill="#ffffff" opacity="0.8"/>
-                </g>
-              </g>
-
-              <!-- 专注微笑小嘴 -->
-              <path d="M87 96 Q92 101 97 96" fill="none" stroke="#9e675a" stroke-width="2.4" stroke-linecap="round"/>
-
-              <!-- 软萌齐刘海 -->
-              <path d="M36 68 Q40 24 92 22 Q144 24 148 68 Q134 52 120 62 Q108 46 92 58 Q76 46 64 62 Q50 52 36 68 Z" class="hair-front"/>
-              <!-- 头发天使环高光 -->
-              <path d="M58 40 Q74 34 86 38 M102 38 Q116 34 128 41" fill="none" stroke="rgba(255,255,255,.32)" stroke-width="3" stroke-linecap="round"/>
-            </g>
-
-            <!-- 右手拿笔写字动画 -->
-            <g class="chibi-write">
-              <ellipse cx="136" cy="168" rx="15" ry="11" class="sweater-sleeve"/>
-              <ellipse cx="126" cy="174" rx="12" ry="9" class="skin"/>
-              <!-- 铅笔 -->
-              <line x1="112" y1="184" x2="146" y2="152" stroke="#f4b942" stroke-width="5" stroke-linecap="round"/>
-              <line x1="110" y1="186" x2="115" y2="181" stroke="#3a3d4a" stroke-width="3" stroke-linecap="round"/>
-            </g>
-          </g>
-
-          <!-- 面前摊开的单词笔记本 -->
-          <g class="notebook" transform="translate(16, 174)">
-            <path d="M6 16 L76 6 L146 16 L138 50 L76 42 L14 50 Z" fill="#f7f4ec" stroke="#d8cfc0" stroke-width="2"/>
-            <line x1="76" y1="6" x2="76" y2="42" stroke="#d8cfc0" stroke-width="2"/>
-            <!-- 书页上的文字线条 -->
-            <line x1="22" y1="22" x2="62" y2="17" stroke="#b9b0a1" stroke-width="2" stroke-linecap="round"/>
-            <line x1="24" y1="30" x2="58" y2="26" stroke="#b9b0a1" stroke-width="2" stroke-linecap="round"/>
-            <line x1="88" y1="17" x2="128" y2="22" stroke="#b9b0a1" stroke-width="2" stroke-linecap="round"/>
-            <line x1="90" y1="26" x2="122" y2="30" stroke="#7c98d6" stroke-width="2" stroke-linecap="round"/>
-          </g>
-        </g>
-
-        <!-- 飘浮微尘 / 光点 -->
-        <g class="motes">
-          <circle class="mote m1" cx="320" cy="340" r="2.5"/>
-          <circle class="mote m2" cx="460" cy="480" r="2"/>
-          <circle class="mote m3" cx="690" cy="390" r="2.8"/>
-          <circle class="mote m4" cx="1020" cy="420" r="2.2"/>
-          <circle class="mote m5" cx="1180" cy="510" r="2.6"/>
-        </g>
+      <!-- 逐帧闭眼，眼睫随脸部角度倾斜 -->
+      <g class="blink" shape-rendering="crispEdges">
+        <path fill="var(--lid)" d="M1327 563l8-9 19 2 15 14 7 3 5 24-5 5-15 1-14-4-14-13-3-12zM1417 549l13-11 18-7 12 1 26 10 2 12-5 18-16 15-24 1-12-12z"/>
+        <path fill="#e67372" opacity=".3" d="M1328 564l9-9 16 3 15 12-20-7-13 2-5 6zM1418 549l15-11 16-6 13 1 25 10v13l-15-12-21-5-17 4-13 10z"/>
+        <path fill="#3a1427" d="M1331 574h6v4h6v4h8v3h12v-2h7v-2h5v4h-4v3h-8v2h-14v-3h-8v-3h-6v-5h-4zM1428 573h9v2h15v-3h10v-4h7v-5h6v-6h7v5h-4v5h-5v5h-6v4h-8v3h-9v2h-13v-3h-9z"/>
       </g>
     </svg>
   </div>
@@ -293,14 +88,23 @@
   <div class="bg-scrim" id="bg-scrim"></div>
 </div>
 
+<dialog id="desk-panorama" aria-label="海湾自习室全景">
+  <button aria-label="退出全景" autofocus>×</button>
+</dialog>
+
 <header class="topbar">
   <div class="brand">
     <img class="logo" src="icons/icon.svg" alt="" width="26" height="26">
     <span class="brand-txt">VocabPass <em>过词</em></span>
     <div class="brand-actions">
-      <button class="sync-pill" id="sync-pill" title="云同步状态">
-        <i class="sync-dot" id="sync-dot"></i>
-        <span id="sync-pill-txt">未同步</span>
+      <button class="sync-pill" id="sync-pill" data-state="off" title="未同步，打开云同步设置" aria-label="未同步，打开云同步设置">
+        <svg class="sync-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path class="cloud-outline" d="M6.5 19a5 5 0 0 1-1.3-9.83A7 7 0 0 1 18.8 10a4.5 4.5 0 0 1-1.3 9Z"/>
+          <path class="cloud-check" d="m9 12.5 2 2 4-4.5"/>
+          <path class="cloud-upload" d="M12 15V9m-3 3 3-3 3 3"/>
+          <path class="cloud-alert" d="M12 9v3m0 3h.01"/>
+          <path class="cloud-spin" d="M3.5 11A8.6 8.6 0 0 1 19 7l1.5 2m0-5v5h-5m5 4A8.6 8.6 0 0 1 5 17l-1.5-2m0 5v-5h5"/>
+        </svg>
       </button>
       <button class="deck-pill" id="deck-pill" title="切换词库">
         <span id="deck-name">考研英语</span>
@@ -314,6 +118,13 @@
     <button class="tab" data-view="list">词表</button>
     <button class="tab" data-view="export">导出</button>
     <button class="tab" data-view="settings">设置</button>
+    <button id="desk-preview" title="查看壁纸全景" aria-label="查看壁纸全景" aria-haspopup="dialog">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="4" width="20" height="16" rx="3"/>
+        <circle cx="8" cy="9" r="1.6"/>
+        <path d="m3 18 5-5 3 3 5-6 6 7"/>
+      </svg>
+    </button>
   </nav>
 </header>
 
@@ -526,6 +337,14 @@
       <div class="row-gap wrap" id="bg-photo-row" hidden>
         <button class="btn small" id="btn-bg-refresh">换一张壁纸</button>
         <span class="hint" id="bg-source-hint" style="align-self:center"></span>
+      </div>
+      <div id="bg-effects">
+        <label for="set-bg-blur">壁纸模糊</label>
+        <input type="range" id="set-bg-blur" min="0" max="24" value="0">
+        <output for="set-bg-blur" id="bg-blur-value">0 px</output>
+        <label for="set-bg-shade">遮罩不透明度</label>
+        <input type="range" id="set-bg-shade" min="0" max="100" value="0">
+        <output for="set-bg-shade" id="bg-shade-value">0%</output>
       </div>
       <div class="field" style="margin-top:8px">
         <span>深浅模式</span>

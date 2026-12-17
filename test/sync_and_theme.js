@@ -82,6 +82,8 @@ w.eval(appSrc);
   // 1. 默认背景为动态书桌 + 自动主题
   assert(w.document.body.dataset.bg === 'desk', '默认背景为动态书桌 (desk)');
   assert($('#set-theme').value === 'auto', '默认主题为自动 (auto)');
+  const pill = $('#sync-pill');
+  assert(pill.dataset.state === 'off' && pill.getAttribute('aria-label').includes('设置'), '未开启云同步时按钮提示前往设置');
 
   // 2. 动态书桌分时段光照自动切换深浅模式
   const setTod = (val) => {
@@ -103,8 +105,24 @@ w.eval(appSrc);
   assert(w.document.body.dataset.bg === 'acg', '切换到二次元图床背景');
   assert(w.document.documentElement.dataset.theme === 'light', '图床背景在系统浅色下跟随浅色');
 
+  const scrim = $('#bg-scrim').style;
+  const effect = name => scrim.getPropertyValue('--bg-' + name);
+  assert(effect('filter') === 'none' && effect('shade') === '0%', '默认不模糊壁纸且遮罩完全透明');
+  for (const [name, value] of [['blur', 6], ['shade', 35]]) {
+    const slider = $('#set-bg-' + name);
+    slider.value = value;
+    slider.dispatchEvent(new w.Event('input', { bubbles: true }));
+    assert(effect(name === 'blur' ? 'filter' : 'shade') === (name === 'blur' ? 'blur(6px)' : '35%'), '实时预览 ' + name);
+    slider.dispatchEvent(new w.Event('change', { bubbles: true }));
+  }
+  const saved = JSON.parse(w.localStorage.getItem('kv.state.v2')).settings;
+  assert(saved.bgBlur === 6 && saved.bgShade === 35, '保存壁纸模糊和遮罩不透明度');
+  $('#chips-bg .chip[data-bg="bing"]').click();
+  assert(effect('filter') === 'blur(6px)' && effect('shade') === '35%', '切换壁纸来源保留显示设置');
+
   sysDark = true;
   $('#chips-bg .chip[data-bg="none"]').click();
+  assert($('#bg-effects').hidden, '关闭背景时隐藏壁纸调节项');
   assert(w.document.body.dataset.bg === 'none', '切换到关闭背景');
   assert(w.document.documentElement.dataset.theme === 'dark', '无背景在系统深色下跟随深色');
 
@@ -134,7 +152,9 @@ w.eval(appSrc);
   // 再次同步：应触发 If-None-Match 304，不执行 PUT
   fetchLog.length = 0;
   $('#btn-sync-now').click();
+  assert(pill.dataset.state === 'syncing', '发起请求时显示同步中');
   await tick(100);
+  assert(pill.dataset.state === 'ok', '同步完成后显示已同步');
   assert(fetchLog.length === 1 && fetchLog[0].method === 'GET' && fetchLog[0].headers['If-None-Match'] === '"v1"', '无变更时带 If-None-Match 命中 304 零流量');
 
   // 模拟另一台设备写入了词 999 = 3，使云端升级到 v2；本机离线标记了下一张词
@@ -145,6 +165,7 @@ w.eval(appSrc);
 
   $('#card').click();
   $('#markbar .mark.unknown').click(); // 本机离线标了一个新词
+  assert(pill.dataset.state === 'dirty', '本地有新标记时显示待同步');
 
   fetchLog.length = 0;
   $('#btn-sync-now').click();
@@ -153,6 +174,16 @@ w.eval(appSrc);
   assert(ls.marks['999'] === 3, '多端合并保留了远端标记（词 999）');
   assert(Object.keys(ls.marks).length >= 3, '多端合并同时保留了本机离线标记');
   assert(cloudDB.get(uid).ver === 3, '合并后成功推送至云端 v3');
+
+  const normalFetch = w.fetch;
+  w.fetch = async () => ({ ok: false, status: 503 });
+  pill.click();
+  await tick(100);
+  assert(pill.dataset.state === 'err' && pill.getAttribute('aria-label').includes('重试'), '请求结束后保留失败状态并提示重试');
+  w.fetch = normalFetch;
+  pill.click();
+  await tick(100);
+  assert(pill.dataset.state === 'ok', '点击状态图标重试成功后恢复已同步');
 
   // 5. 坚果云 WebDAV 反代备份测试
   $('#dav-url').value = 'https://dav.jianguoyun.com/dav/考研词汇/';

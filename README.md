@@ -13,6 +13,7 @@ www/                 源文件（开发用）
   data.js            词库清单 + 默认词库数据（由构建脚本生成）
   decks/kaoyan.js    考研词库分片（切换词库时按需加载）
   icons/             SVG + PNG 图标
+  desk/              海湾自习室像素壁纸（清晨、白天、黄昏、夜晚）
   manifest.webmanifest
 dist/
   VocabPass.html     单文件版（离线双击即用）

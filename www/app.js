@@ -36,7 +36,8 @@
     session: null,             // {ids,pos,results,label,kind,round,startedAt}
     settings: {
       phon: true, autoSpeak: false, hideEx: false, skipKnown: true,
-      font: 22, theme: 'auto', bg: 'desk', deskTod: 'auto', deck: 'kaoyan'
+      font: 22, theme: 'auto', bg: 'desk', deskTod: 'auto', deck: 'kaoyan',
+      bgBlur: 0, bgShade: 0
     },
     updated: 0
   };
@@ -186,6 +187,19 @@
   let lastBgKey = '';
   const TOD_LABEL = { dawn: '清晨 · 晨曦', day: '白天 · 晴光', sunset: '黄昏 · 暮霞', night: '夜晚 · 暖灯' };
 
+  // 全景复用同一个场景，关闭后回到当前学习位置。
+  const panorama = $('#desk-panorama');
+  const desk = $('#bg-desk');
+  $('#desk-preview').addEventListener('click', () => {
+    panorama.showModal();
+    panorama.append(desk);
+  });
+  panorama.addEventListener('click', () => panorama.close());
+  panorama.addEventListener('close', () => {
+    $('#bg-scrim').before(desk);
+    if (curView === 'study') $('#card').focus({ preventScroll: true });
+  });
+
   function computeDeskTod(d) {
     const now = d || new Date();
     const h = now.getHours() + now.getMinutes() / 60;
@@ -246,6 +260,24 @@
     applyImg(primaryUrl, true);
   }
 
+  // 只重绘遮罩，拖动滑块时不重新请求图床。
+  const bgBlur = $('#set-bg-blur');
+  const bgShade = $('#set-bg-shade');
+  function previewBgEffects() {
+    const style = $('#bg-scrim').style;
+    style.setProperty('--bg-filter', bgBlur.valueAsNumber ? `blur(${bgBlur.value}px)` : 'none');
+    style.setProperty('--bg-shade', bgShade.value + '%');
+    $('#bg-blur-value').value = bgBlur.value + ' px';
+    $('#bg-shade-value').value = bgShade.value + '%';
+  }
+  $('#bg-effects').addEventListener('input', previewBgEffects);
+  $('#bg-effects').addEventListener('change', () => {
+    S.settings.bgBlur = bgBlur.valueAsNumber;
+    S.settings.bgShade = bgShade.valueAsNumber;
+    save(true);
+    syncSettingsChanged();
+  });
+
   function syncTheme(forceBg) {
     const bg = S.settings.bg || 'desk';
     const tod = activeDeskTod();
@@ -255,6 +287,7 @@
     document.documentElement.style.setProperty('--fs', (S.settings.font || 22) + 'px');
     document.body.dataset.bg = bg;
     document.body.dataset.tod = tod;
+    if (bg !== 'desk' && panorama.open) panorama.close();
 
     const meta = document.querySelector('meta[name=theme-color]');
     if (meta) meta.content = effTheme === 'light' ? '#eef2f9' : '#0c101b';
@@ -279,7 +312,7 @@
     const srcHint = $('#bg-source-hint');
     if (srcHint) {
       srcHint.textContent = bg === 'acg'
-        ? '来源：loliapi.com 二次元图床（已自动增强毛玻璃对比度）'
+        ? '来源：loliapi.com 二次元图床'
         : (bg === 'bing' ? `来源：微软必应每日壁纸（第 ${bingIdx + 1} 天）` : '');
     }
     const autoHint = $('#theme-auto-hint');
@@ -1112,6 +1145,10 @@
     $('#set-theme').value = S.settings.theme || 'auto';
     if ($('#set-desk-tod')) $('#set-desk-tod').value = S.settings.deskTod || 'auto';
     const bg = S.settings.bg || 'desk';
+    $('#bg-effects').hidden = bg === 'none';
+    bgBlur.value = S.settings.bgBlur ?? 0;
+    bgShade.value = S.settings.bgShade ?? 0;
+    previewBgEffects();
     $$('#chips-bg .chip').forEach(c => c.classList.toggle('active', c.dataset.bg === bg));
   }
 
@@ -1408,9 +1445,11 @@
 
   function setSyncPill(state, text) {
     const pill = $('#sync-pill');
-    const txt = $('#sync-pill-txt');
-    if (pill) pill.dataset.state = state;
-    if (txt) txt.textContent = text;
+    if (!pill) return;
+    pill.dataset.state = state;
+    const action = state === 'off' ? '打开云同步设置' : state === 'err' ? '重试同步' : '立即同步';
+    pill.title = state === 'syncing' ? '云同步进行中' : text + '，' + action;
+    pill.setAttribute('aria-label', pill.title);
   }
 
   function syncLoadInputs() {
@@ -1429,6 +1468,10 @@
     } else if (syncBusy) {
       if (stEl) stEl.textContent = '同步中…';
       setSyncPill('syncing', '同步中');
+    } else if (syncBackoffUntil) {
+      // 请求失败后保留错误提示，下一次成功会清除退避状态。
+      if (stEl) stEl.textContent = '同步失败';
+      setSyncPill('err', '同步失败');
     } else if (syncMeta.dirty || pendingCount > 0) {
       if (stEl) stEl.textContent = `待同步 (${pendingCount} 项变更)`;
       setSyncPill('dirty', '待同步');
@@ -1602,7 +1645,6 @@
     } catch (e) {
       syncBackoffUntil = Date.now() + syncBackoffMs;
       syncBackoffMs = Math.min(syncBackoffMs * 2, 15 * 60 * 1000);
-      setSyncPill('err', '同步失败');
       if (msgEl) msgEl.textContent = '同步失败：' + (e && e.message || '网络错误');
       if (!opts.silent) toast('同步失败：' + (e && e.message || '网络错误'));
       return false;
@@ -1747,6 +1789,7 @@
 
   /* ---------------- 键盘 ---------------- */
   document.addEventListener('keydown', e => {
+    if (panorama.open || (e.target === $('#desk-preview') && [' ', 'Enter'].includes(e.key))) return;
     if (e.target.matches('input,textarea,select')) return;
     if (curView !== 'study') {
       if (e.key === ' ' && curView === 'home') { e.preventDefault(); $('#btn-start').click(); }

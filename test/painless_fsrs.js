@@ -48,7 +48,7 @@ function swipeCard(el, startX, endX) {
   // 2. 启动无痛模式：隐藏手动三态按钮，默认 20 词按 80% 大纲 + 20% 派生词出题（且第 1 词为大纲词）
   $('#btn-start').click();
   assert(!$('#view-study').hidden, '点击开始无痛过词进入过词页');
-  assert($('#markbar').hidden && $('#studytools').hidden, '无痛模式下隐藏手动熟悉/模糊/不会按钮');
+  assert($('#markbar').hidden && $('#studytools').hidden, '无痛模式下隐藏手动熟悉/认识/困难按钮');
   assert(!$('#painless-bar').hidden, '无痛模式下显示上一个/发音/下一个控制栏');
   const initSess = JSON.parse(w.localStorage.getItem('kv.state.v2')).session;
   const initDerivs = initSess.ids.filter(id => w.KV_WORDS[id].k === 'd');
@@ -70,7 +70,7 @@ function swipeCard(el, startX, endX) {
 
   let state = JSON.parse(w.localStorage.getItem('kv.state.v2'));
   const markedKeys1 = Object.keys(state.marks);
-  assert(markedKeys1.length === 1 && state.marks[markedKeys1[0]] === 2, '禁止一次通过：首次未展开释义快速左滑标为「模糊」待二次确认');
+  assert(markedKeys1.length === 1 && state.marks[markedKeys1[0]] === 2, '禁止一次通过：首次未展开释义快速左滑标为「认识」待二次确认');
   const fsrs1 = state.fsrs[markedKeys1[0]];
   assert(fsrs1 && fsrs1.reps === 1 && fsrs1.due - fsrs1.last === 2 * 86400000, '首次通过安排 2 天后二次确认');
 
@@ -95,7 +95,7 @@ function swipeCard(el, startX, endX) {
   state = JSON.parse(w.localStorage.getItem('kv.state.v2'));
   const markedKeys2 = Object.keys(state.marks);
   const newKey = markedKeys2.find(k => k !== markedKeys1[0]);
-  assert(state.marks[newKey] === 3, '展开释义后较久停留自动标注为「不会」');
+  assert(state.marks[newKey] === 3, '展开释义后较久停留自动标注为「困难」');
   assert(state.fsrs[newKey] && state.fsrs[newKey].lapses === 1, 'FSRS 记录遗忘并安排短间隔复习');
   assert(state.session.ids.length === 21 && state.session.ids[7] === +newKey, '难词在本轮 6 词后轻度复现一次');
 
@@ -110,7 +110,7 @@ function swipeCard(el, startX, endX) {
   $('#btn-start').click();
   // 找到 k1 在本轮中的位置（优先复习会把到期词放最前，newKey 刚遗忘排第 1，k1 排第 2）
   const revSess = JSON.parse(w.localStorage.getItem('kv.state.v2')).session;
-  assert(revSess.ids[0] === +newKey && revSess.ids[1] === +k1, '到期遗忘词优先于初次模糊词');
+  assert(revSess.ids[0] === +newKey && revSess.ids[1] === +k1, '到期遗忘词优先于初次认识词');
   // 第 1 词是 newKey，展开后停留 3.5s（模糊 Hard），验证稳定性较之前提升
   $('#card').click();
   w.Date.now = () => futureNow + 3500;
@@ -122,7 +122,7 @@ function swipeCard(el, startX, endX) {
 
   state = JSON.parse(w.localStorage.getItem('kv.state.v2'));
   assert(state.marks[k1] === 1 && state.fsrs[k1].reps === 2 && state.fsrs[k1].s >= 4, '跨间隔二次确认后正式晋升为「熟悉」');
-  assert(state.marks[newKey] === 2 && state.fsrs[newKey].s > 0.4 && state.fsrs[newKey].due > futureNow, '再次遇到难词转为模糊后稳定性与间隔拉长');
+  assert(state.marks[newKey] === 2 && state.fsrs[newKey].s > 0.4 && state.fsrs[newKey].due > futureNow, '再次遇到困难词转为认识后稳定性与间隔拉长');
 
   // 6. 优先复习策略会把到期词排在前面
   $('#btn-quit').click();
@@ -202,7 +202,7 @@ function swipeCard(el, startX, endX) {
   const total = session().ids.length;
   for (let n = 0; n < total; n++) $('#btn-next').click();
   assert(!$('#study-done').hidden && $('#study-body').hidden && session().done, '无痛模式结束后显示总结并保存完成状态');
-  assert(pose() === 'book' && !$('#btn-again-weak').hidden, '首次无痛过完新词均待二次确认（模糊），Stella 翻书鼓励并保留复习入口');
+  assert(pose() === 'book' && !$('#btn-again-weak').hidden, '首次无痛过完新词均待二次确认（认识），Stella 翻书鼓励并保留复习入口');
   const completed = session();
   const startPose = pose();
   const poses = new Set(), lines = new Set();
@@ -227,7 +227,7 @@ function swipeCard(el, startX, endX) {
   const stats = [...w.document.querySelectorAll('#done-stats b')].map(b => b.textContent);
   assert(pose() === 'star' && stats.join() === [1, 1, 1, manualTotal - 3].join(), '手动模式按实际标记统计，跳过较多时 Stella 捧星鼓励');
   $('#btn-again-weak').click();
-  assert(session().ids.length === 2 && $('#study-done').hidden, '从总结页只复习本轮模糊和不会的词');
+  assert(session().ids.length === 2 && $('#study-done').hidden, '从总结页只复习本轮认识和困难的词');
   $('#markbar .vague').click();
   $('#markbar .vague').click();
   assert(!$('#study-done').hidden && pose() === 'book' && !$('#done-stats div:nth-child(4)'), '复习完成后刷新总结，清除上一轮跳过数');

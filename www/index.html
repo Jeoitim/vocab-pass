@@ -149,8 +149,8 @@
 
     <div class="stats" id="home-stats">
       <button class="stat" data-scope="known"><b id="st-known">0</b><span>熟悉</span></button>
-      <button class="stat vague" data-scope="vague"><b id="st-vague">0</b><span>模糊</span></button>
-      <button class="stat bad" data-scope="unknown"><b id="st-unknown">0</b><span>不会</span></button>
+      <button class="stat vague" data-scope="vague"><b id="st-vague">0</b><span>认识</span></button>
+      <button class="stat bad" data-scope="unknown"><b id="st-unknown">0</b><span>困难</span></button>
       <button class="stat" data-scope="fresh"><b id="st-fresh">0</b><span>未学</span></button>
     </div>
 
@@ -199,9 +199,9 @@
           </div>
           <div class="chips" id="chips-round">
             <button class="chip active" data-round="fresh">新词</button>
-            <button class="chip" data-round="weak">模糊+不会</button>
-            <button class="chip" data-round="vague">只看模糊</button>
-            <button class="chip" data-round="unknown">只看不会</button>
+            <button class="chip" data-round="weak">认识+困难</button>
+            <button class="chip" data-round="vague">只看认识</button>
+            <button class="chip" data-round="unknown">只看困难</button>
             <button class="chip" data-round="review">全部重过</button>
           </div>
           <div class="row-between">
@@ -235,10 +235,10 @@
 
     <div class="panel">
       <div class="panel-head"><h3>集中背诵</h3></div>
-      <div class="hint">把「模糊 + 不会」的词导出来，抄写或导入到其他学习工具继续复习。</div>
+      <div class="hint">把「认识 + 困难」的词导出来，抄写或导入到其他学习工具继续复习。</div>
       <div class="row-gap">
-        <button class="btn" data-export="weak">导出 模糊+不会</button>
-        <button class="btn ghost" data-export="unknown">只导不会</button>
+        <button class="btn" data-export="weak">导出 认识+困难</button>
+        <button class="btn ghost" data-export="unknown">只导困难</button>
       </div>
     </div>
   </section>
@@ -292,11 +292,11 @@
           </button>
           <button class="mark vague" data-mark="2" aria-keyshortcuts="2">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9.2 9.4a2.85 2.85 0 0 1 5.6.6c0 2.1-2.8 2.2-2.8 3.8m0 3h.01"/></svg>
-            模糊<kbd aria-hidden="true">2</kbd>
+            认识<kbd aria-hidden="true">2</kbd>
           </button>
           <button class="mark unknown" data-mark="3" aria-keyshortcuts="3">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="m9 9 6 6m0-6-6 6"/></svg>
-            不会<kbd aria-hidden="true">3</kbd>
+            困难<kbd aria-hidden="true">3</kbd>
           </button>
         </div>
         <div id="studytools" role="group" aria-label="过词工具">
@@ -337,11 +337,11 @@
       <div class="done-stats" id="done-stats"></div>
       <div class="done-actions">
         <button class="btn primary" id="btn-again-painless">继续无痛过词</button>
-        <button class="btn" id="btn-again-weak">复习模糊和不会</button>
+        <button class="btn" id="btn-again-weak">复习认识和困难</button>
         <button class="btn" id="btn-again-fresh">继续过新词</button>
       </div>
       <div class="done-links">
-        <button data-export="weak">导出模糊和不会</button>
+        <button data-export="weak">导出认识和困难</button>
         <button id="btn-back-home">回概览</button>
       </div>
     </div>
@@ -354,8 +354,8 @@
       <div class="chips scroll" id="chips-filter">
         <button class="chip active" data-filter="all">大纲全部</button>
         <button class="chip" data-filter="known">熟悉</button>
-        <button class="chip" data-filter="vague">模糊</button>
-        <button class="chip" data-filter="unknown">不会</button>
+        <button class="chip" data-filter="vague">认识</button>
+        <button class="chip" data-filter="unknown">困难</button>
         <button class="chip" data-filter="fresh">未学</button>
         <button class="chip" data-filter="sense">熟词生义</button>
         <button class="chip" data-filter="deriv">拓展派生词</button>
@@ -371,9 +371,9 @@
     <div class="panel">
       <div class="panel-head"><h3>导出哪些词</h3></div>
       <div class="chips" id="chips-export">
-        <button class="chip active" data-set="weak">模糊+不会</button>
-        <button class="chip" data-set="unknown">不会</button>
-        <button class="chip" data-set="vague">模糊</button>
+        <button class="chip active" data-set="weak">认识+困难</button>
+        <button class="chip" data-set="unknown">困难</button>
+        <button class="chip" data-set="vague">认识</button>
         <button class="chip" data-set="known">熟悉</button>
         <button class="chip" data-set="marked">已标记全部</button>
       </div>
@@ -521,7 +521,7 @@
       <div class="keys">
         <div><kbd>左滑</kbd> / <kbd>→</kbd> 下一个词　<kbd>右滑</kbd> / <kbd>←</kbd> 上一个词</div>
         <div><kbd>空格</kbd> 显示释义 / 下一个词　<kbd>S</kbd> 发音</div>
-        <div>手动模式：<kbd>1</kbd> 熟悉　<kbd>2</kbd> 模糊　<kbd>3</kbd> 不会　<kbd>⌫</kbd> 撤销</div>
+        <div>手动模式：<kbd>1</kbd> 熟悉　<kbd>2</kbd> 认识　<kbd>3</kbd> 困难　<kbd>⌫</kbd> 撤销</div>
       </div>
     </div>
     <div class="panel">

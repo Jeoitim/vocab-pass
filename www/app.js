@@ -51,7 +51,7 @@
   const IDB_STORE = 'progress';
   const IDB_KEY = 'state';
   const SCHEMA = 2;
-  const MARK = { 0: '未学', 1: '熟悉', 2: '模糊', 3: '不会' };
+  const MARK = { 0: '未学', 1: '熟悉', 2: '认识', 3: '困难' };
   const MARK_CLS = { 1: 'known', 2: 'vague', 3: 'unknown' };
 
   /* ---------------- 状态 ---------------- */
@@ -717,13 +717,13 @@
     const bar = document.getElementById('home-bar');
     if (bar) bar.style.width = (c.total ? (c.marked / c.total * 100) : 0).toFixed(2) + '%';
     const sub = document.getElementById('home-sub');
-    if (sub) sub.textContent = `熟悉 ${c.known} · 模糊 ${c.vague} · 不会 ${c.unknown} · 未学 ${c.fresh}`;
+    if (sub) sub.textContent = `熟悉 ${c.known} · 认识 ${c.vague} · 困难 ${c.unknown} · 未学 ${c.fresh}`;
     set('st-deriv-known', c.derivKnown);
     set('st-deriv-total', '/ ' + c.derivTotal);
     const dSub = document.getElementById('st-deriv-sub');
     if (dSub) {
       dSub.textContent = c.derivMarked
-        ? `已额外过 ${c.derivMarked} 词（模糊 ${c.derivVague} · 不会 ${c.derivUnknown}），点击查看`
+        ? `已额外过 ${c.derivMarked} 词（认识 ${c.derivVague} · 困难 ${c.derivUnknown}），点击查看`
         : '不计入必备大纲进度，可穿插拓展考核';
     }
     const bonusCard = document.getElementById('deriv-bonus-card');
@@ -909,7 +909,7 @@
   });
 
   const labelOf = k => ({ all: '全部词', base: '大纲词', deriv: '派生词', sense: '熟词生义' })[k] || '全部词';
-  const labelOf2 = r => ({ fresh: '新词', weak: '模糊+不会', vague: '模糊', unknown: '不会', review: '重过' })[r] || r;
+  const labelOf2 = r => ({ fresh: '新词', weak: '认识+困难', vague: '认识', unknown: '困难', review: '重过' })[r] || r;
 
   function orderPool(arr, order) {
     const ids = arr.slice();
@@ -1134,8 +1134,8 @@
     showStella(pose);
     $('#done-stats').innerHTML =
       `<div class="k"><b>${k}</b>熟悉</div>` +
-      `<div class="v"><b>${v}</b>模糊</div>` +
-      `<div class="u"><b>${u}</b>不会</div>` +
+      `<div class="v"><b>${v}</b>认识</div>` +
+      `<div class="u"><b>${u}</b>困难</div>` +
       (sk ? `<div><b>${sk}</b>跳过</div>` : '');
     const painless = s.mode === 'painless';
     $('#btn-again-painless').hidden = !painless;
@@ -1230,8 +1230,8 @@
   });
   $('#btn-again-weak').addEventListener('click', () => {
     const ids = (S.session ? S.session.ids : []).filter(i => markOf(i) === 2 || markOf(i) === 3);
-    if (!ids.length) { toast('这部分都熟了，没有模糊/不会'); return; }
-    startSession(ids, { mode: 'manual', kind: 'all', round: 'weak', limit: 0, order: 'rand', label: '模糊+不会 · 再过一遍' });
+    if (!ids.length) { toast('这部分都熟了，没有认识/困难'); return; }
+    startSession(ids, { mode: 'manual', kind: 'all', round: 'weak', limit: 0, order: 'rand', label: '认识+困难 · 再过一遍' });
   });
   $('#btn-again-fresh').addEventListener('click', () => {
     const k = sel.kind || 'base';
@@ -1429,8 +1429,8 @@
       </div>
       <div class="li-act">
         <button data-m="1" class="${m === 1 ? 'on known' : ''}" title="熟悉">熟</button>
-        <button data-m="2" class="${m === 2 ? 'on vague' : ''}" title="模糊">模</button>
-        <button data-m="3" class="${m === 3 ? 'on unknown' : ''}" title="不会">不</button>
+        <button data-m="2" class="${m === 2 ? 'on vague' : ''}" title="认识">认</button>
+        <button data-m="3" class="${m === 3 ? 'on unknown' : ''}" title="困难">难</button>
       </div>
     </div>`;
   }
@@ -1497,8 +1497,8 @@
         <div class="modal-body"></div>
         <div class="modal-foot">
           <button class="mark known" data-m="1"><b>熟悉</b></button>
-          <button class="mark vague" data-m="2"><b>模糊</b></button>
-          <button class="mark unknown" data-m="3"><b>不会</b></button>
+          <button class="mark vague" data-m="2"><b>认识</b></button>
+          <button class="mark unknown" data-m="3"><b>困难</b></button>
         </div>
       </div>`;
       document.body.appendChild(modalEl);
@@ -1553,7 +1553,7 @@
 
   function buildText(set, fmt, opt) {
     const ids = exportList(set).sort((a, b) => W[a].w.toLowerCase().localeCompare(W[b].w.toLowerCase()));
-    const name = { weak: '模糊+不会', unknown: '不会', vague: '模糊', known: '熟悉', marked: '已标记' }[set];
+    const name = { weak: '认识+困难', unknown: '困难', vague: '认识', known: '熟悉', marked: '已标记' }[set];
     const d = new Date();
     const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     if (!ids.length) return '';
@@ -1659,7 +1659,7 @@
   $('#btn-download').addEventListener('click', () => {
     const txt = buildText(expSet, expFmt, { rare: $('#exp-rare').checked, form: $('#exp-form').checked });
     if (!txt) { toast('没有可导出的词'); return; }
-    const name = { weak: '模糊不会', unknown: '不会', vague: '模糊', known: '熟悉', marked: '已标记' }[expSet];
+    const name = { weak: '认识困难', unknown: '困难', vague: '认识', known: '熟悉', marked: '已标记' }[expSet];
     const d = new Date();
     const stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
     const ext = expFmt === 'csv' ? 'csv' : 'txt';

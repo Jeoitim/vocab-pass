@@ -107,7 +107,7 @@ w.eval(appSrc);
 
   const scrim = $('#bg-scrim').style;
   const effect = name => scrim.getPropertyValue('--bg-' + name);
-  assert(effect('filter') === 'none' && effect('shade') === '0%', '默认不模糊壁纸且遮罩完全透明');
+  assert(effect('filter') === 'none' && effect('shade') === '30%', '默认不模糊壁纸且遮罩不透明度为 30%');
   for (const [name, value] of [['blur', 6], ['shade', 35]]) {
     const slider = $('#set-bg-' + name);
     slider.value = value;
@@ -148,6 +148,9 @@ w.eval(appSrc);
   assert(cloudDB.size === 1, 'D1 首次同步成功写入云端');
   const [uid, rec] = [...cloudDB.entries()][0];
   assert(rec.ver === 1, '云端版本号初始化为 v1');
+  const uploaded = JSON.parse(rec.payload);
+  assert(uploaded.settings.deck === 'kaoyan' && uploaded.settings.pmode === 'mix' && uploaded.settings.kind === 'all', '云同步包含词库与过词范围设置');
+  assert(uploaded.settings.theme === undefined && uploaded.settings.bg === undefined && uploaded.settings.bgShade === undefined, '云同步不包含主题与外观设置');
 
   // 再次同步：应触发 If-None-Match 304，不执行 PUT
   fetchLog.length = 0;
@@ -157,11 +160,24 @@ w.eval(appSrc);
   assert(pill.dataset.state === 'ok', '同步完成后显示已同步');
   assert(fetchLog.length === 1 && fetchLog[0].method === 'GET' && fetchLog[0].headers['If-None-Match'] === '"v1"', '无变更时带 If-None-Match 命中 304 零流量');
 
-  // 模拟另一台设备写入了词 999 = 3，使云端升级到 v2；本机离线标记了下一张词
+  // 模拟另一台设备修改了过词范围（pmode=review, kind=sense）并尝试带入 theme=dark
+  const parsedScope = JSON.parse(rec.payload);
+  parsedScope.settings = { deck: 'kaoyan', pmode: 'review', kind: 'sense', round: 'weak', limit: 100, order: 'seq', skipKnown: false, theme: 'dark', bg: 'desk', bgShade: 80 };
+  parsedScope.updated = Date.now() + 5000;
+  rec.payload = JSON.stringify(parsedScope);
+  rec.ver = 2;
+
+  $('#btn-sync-now').click();
+  await tick(150);
+  const lsScope = JSON.parse(w.localStorage.getItem('kv.state.v2'));
+  assert(lsScope.settings.pmode === 'review' && lsScope.settings.kind === 'sense' && lsScope.settings.round === 'weak', '远端同步会更新本机词库与过词范围');
+  assert(lsScope.settings.theme === 'light' && lsScope.settings.bg === 'none' && lsScope.settings.bgShade === 35, '远端同步不会覆盖本机主题与背景设置');
+
+  // 模拟另一台设备写入了词 999 = 3，使云端升级到 v3；本机离线标记了下一张词
   const parsed = JSON.parse(rec.payload);
   parsed.m['999'] = 3;
   rec.payload = JSON.stringify(parsed);
-  rec.ver = 2;
+  rec.ver = 3;
 
   $('#card').click();
   $('#markbar .mark.unknown').click(); // 本机离线标了一个新词
@@ -173,7 +189,7 @@ w.eval(appSrc);
   const ls = JSON.parse(w.localStorage.getItem('kv.state.v2'));
   assert(ls.marks['999'] === 3, '多端合并保留了远端标记（词 999）');
   assert(Object.keys(ls.marks).length >= 3, '多端合并同时保留了本机离线标记');
-  assert(cloudDB.get(uid).ver === 3, '合并后成功推送至云端 v3');
+  assert(cloudDB.get(uid).ver === 4, '合并后成功推送至云端 v4');
 
   const normalFetch = w.fetch;
   w.fetch = async () => ({ ok: false, status: 503 });

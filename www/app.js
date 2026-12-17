@@ -38,7 +38,8 @@
     settings: {
       phon: true, autoSpeak: false, hideEx: false, skipKnown: true,
       font: 22, theme: 'auto', bg: 'desk', deskTod: 'auto', deck: 'kaoyan',
-      bgBlur: 0, bgShade: 0, pmode: 'mix'
+      bgBlur: 0, bgShade: 30, pmode: 'mix',
+      kind: 'all', round: 'fresh', limit: 50, order: 'rand'
     },
     updated: 0
   };
@@ -441,7 +442,6 @@
     S.settings.bgBlur = bgBlur.valueAsNumber;
     S.settings.bgShade = bgShade.valueAsNumber;
     save(true);
-    syncSettingsChanged();
   });
 
   function syncTheme(forceBg) {
@@ -569,6 +569,23 @@
     if(sub) sub.textContent=`熟悉 ${c.known} · 模糊 ${c.vague} · 不会 ${c.unknown} · 未学 ${c.fresh}`;
   }
 
+  function syncScopeFromSettings() {
+    sel.pmode = S.settings.pmode || 'mix';
+    sel.kind = S.settings.kind || 'all';
+    sel.round = S.settings.round || 'fresh';
+    sel.limit = S.settings.limit != null ? +S.settings.limit : 50;
+    sel.order = S.settings.order || 'rand';
+    $$('#chips-painless .pmode').forEach(b => {
+      const on = b.dataset.pmode === sel.pmode;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    $$('#chips-kind .chip').forEach(x => x.classList.toggle('active', x.dataset.kind === sel.kind));
+    $$('#chips-round .chip').forEach(x => x.classList.toggle('active', x.dataset.round === sel.round));
+    if ($('#sel-limit')) $('#sel-limit').value = String(sel.limit);
+    if ($('#sel-order')) $('#sel-order').value = sel.order;
+  }
+
   function renderHome() {
     const c = counts();
     $('#home-done').textContent = c.marked;
@@ -581,12 +598,7 @@
     $('#st-unknown').textContent = c.unknown;
     $('#st-fresh').textContent = c.fresh;
 
-    sel.pmode = S.settings.pmode || 'mix';
-    $$('#chips-painless .pmode').forEach(b => {
-      const on = b.dataset.pmode === sel.pmode;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-checked', on ? 'true' : 'false');
-    });
+    syncScopeFromSettings();
 
     const ps = painlessStats();
     const hintParts = [];
@@ -623,17 +635,31 @@
   $('#chips-kind').addEventListener('click', e => {
     const b = e.target.closest('.chip'); if (!b) return;
     sel.kind = b.dataset.kind;
-    $$('#chips-kind .chip').forEach(x => x.classList.toggle('active', x === b));
+    S.settings.kind = sel.kind;
+    save();
+    syncSettingsChanged();
     renderHome();
   });
   $('#chips-round').addEventListener('click', e => {
     const b = e.target.closest('.chip'); if (!b) return;
     sel.round = b.dataset.round;
-    $$('#chips-round .chip').forEach(x => x.classList.toggle('active', x === b));
+    S.settings.round = sel.round;
+    save();
+    syncSettingsChanged();
     renderHome();
   });
-  $('#sel-limit').addEventListener('change', e => { sel.limit = +e.target.value; });
-  $('#sel-order').addEventListener('change', e => { sel.order = e.target.value; });
+  $('#sel-limit').addEventListener('change', e => {
+    sel.limit = +e.target.value;
+    S.settings.limit = sel.limit;
+    save();
+    syncSettingsChanged();
+  });
+  $('#sel-order').addEventListener('change', e => {
+    sel.order = e.target.value;
+    S.settings.order = sel.order;
+    save();
+    syncSettingsChanged();
+  });
 
   function startPainlessSession(pmode) {
     const mode = pmode || S.settings.pmode || 'mix';
@@ -1394,12 +1420,12 @@
     syncPaint();
     davPaint();
   }
-  $('#set-phon').addEventListener('change', e => { S.settings.phon = e.target.checked; save(true); syncSettingsChanged(); if (curView === 'study') renderCard(); });
-  $('#set-auto-speak').addEventListener('change', e => { S.settings.autoSpeak = e.target.checked; save(true); syncSettingsChanged(); });
-  $('#set-hide-ex').addEventListener('change', e => { S.settings.hideEx = e.target.checked; save(true); syncSettingsChanged(); });
+  $('#set-phon').addEventListener('change', e => { S.settings.phon = e.target.checked; save(true); if (curView === 'study') renderCard(); });
+  $('#set-auto-speak').addEventListener('change', e => { S.settings.autoSpeak = e.target.checked; save(true); });
+  $('#set-hide-ex').addEventListener('change', e => { S.settings.hideEx = e.target.checked; save(true); });
   $('#set-hide-known').addEventListener('change', e => { S.settings.skipKnown = e.target.checked; save(true); syncSettingsChanged(); renderHome(); });
-  $('#set-font').addEventListener('input', e => { S.settings.font = +e.target.value; syncTheme(); save(); syncSettingsChanged(); });
-  $('#set-theme').addEventListener('change', e => { S.settings.theme = e.target.value; syncTheme(); save(true); syncSettingsChanged(); });
+  $('#set-font').addEventListener('input', e => { S.settings.font = +e.target.value; syncTheme(); save(); });
+  $('#set-theme').addEventListener('change', e => { S.settings.theme = e.target.value; syncTheme(); save(true); });
   $('#chips-bg').addEventListener('click', e => {
     const b = e.target.closest('.chip');
     if (!b) return;
@@ -1407,13 +1433,11 @@
     applySettingsUI();
     syncTheme(true);
     save(true);
-    syncSettingsChanged();
   });
   $('#set-desk-tod').addEventListener('change', e => {
     S.settings.deskTod = e.target.value;
     syncTheme();
     save(true);
-    syncSettingsChanged();
   });
   $('#btn-bg-refresh').addEventListener('click', () => {
     if (S.settings.bg === 'bing') bingIdx = (bingIdx + 1) % 8;
@@ -1478,7 +1502,7 @@
     const bg = S.settings.bg || 'desk';
     $('#bg-effects').hidden = bg === 'none';
     bgBlur.value = S.settings.bgBlur ?? 0;
-    bgShade.value = S.settings.bgShade ?? 0;
+    bgShade.value = S.settings.bgShade ?? 30;
     previewBgEffects();
     $$('#chips-bg .chip').forEach(c => c.classList.toggle('active', c.dataset.bg === bg));
   }
@@ -1504,16 +1528,17 @@
     });
   }
 
-  async function applyDeck(id) {
+  async function applyDeck(id, opts) {
+    opts = opts || {};
     const d = deckOf(id);
     if (!d || !d.ready) return;
     if (id !== curDeck) {
-      toast('正在加载 ' + d.name + '…');
+      if (!opts.silent) toast('正在加载 ' + d.name + '…');
       try {
         W = await loadDeckScript(id);
         N = W.length;
       } catch (e) {
-        toast('词库加载失败：' + e.message);
+        if (!opts.silent) toast('词库加载失败：' + e.message);
         return;
       }
     }
@@ -1521,8 +1546,9 @@
     S.settings.deck = id;
     rebuildIndex();
     buildDeckSet();
-    S.session = null;          // 换词库后旧会话作废
+    if (!opts.fromSync) S.session = null;          // 换词库后旧会话作废
     save(true);
+    if (!opts.fromSync) syncSettingsChanged();
     syncDeckUI();
     renderHome();
     if (curView === 'list') renderList(true);
@@ -1770,6 +1796,17 @@
     return out;
   }
 
+  // 仅同步词库与过词范围偏好；外观、背景、深浅主题等设备相关设置不同步
+  const SYNC_SETTING_KEYS = ['deck', 'pmode', 'kind', 'round', 'limit', 'order', 'skipKnown'];
+  function pickSyncSettings(src) {
+    const out = {};
+    if (!src || typeof src !== 'object') return out;
+    for (const k of SYNC_SETTING_KEYS) {
+      if (src[k] !== undefined) out[k] = src[k];
+    }
+    return out;
+  }
+
   function packSyncPayload() {
     const enc = encodeMarksCompact(S.marks);
     const f = encodeFsrsCompact(S.fsrs);
@@ -1778,7 +1815,7 @@
       mf: enc.mf,
       n: enc.n,
       m: enc.m,
-      settings: S.settings,
+      settings: pickSyncSettings(S.settings),
       updated: S.updated || Date.now()
     };
     if (Object.keys(f).length) payload.f = f;
@@ -1791,7 +1828,7 @@
     return {
       marks: decodeMarksCompact(o),
       fsrs: decodeFsrsCompact(o.f || o.fsrs),
-      settings: Object.assign({}, DEF.settings, o.settings || {}),
+      settings: pickSyncSettings(o.settings || {}),
       updated: o.updated || 0
     };
   }
@@ -1891,21 +1928,26 @@
         if (!rem || (loc && (loc.last || 0) >= (rem.last || 0))) mergedFsrs[k] = loc;
       }
       S.fsrs = mergedFsrs;
-      // 如果本地没有改过设置且远端更新较新，则同步远端设置
-      if (!syncMeta.dirty && (remote.updated || 0) > (S.updated || 0)) {
-        S.settings = Object.assign({}, DEF.settings, remote.settings || {});
+      // 如果本地没有未推送改动且远端较新，则仅合并词库与过词范围（保留本机外观与主题设置）
+      if (!syncMeta.dirty && remote.settings && (remote.updated || 0) > (S.updated || 0)) {
+        for (const k of SYNC_SETTING_KEYS) {
+          if (remote.settings[k] !== undefined) S.settings[k] = remote.settings[k];
+        }
       }
     }
     S.marks = base;
     S.updated = Math.max(S.updated || 0, remote.updated || 0, Date.now());
-    curDeck = deckOf(S.settings.deck) ? S.settings.deck : curDeck;
-    buildDeckSet();
-    syncDeckUI();
-    save(true);
-    syncTheme();
-    applySettingsUI();
-    if (curView === 'home') renderHome();
-    else if (curView === 'list') renderList(false);
+    const targetDeck = deckOf(S.settings.deck) ? S.settings.deck : curDeck;
+    if (targetDeck !== curDeck) {
+      applyDeck(targetDeck, { silent: true, fromSync: true });
+    } else {
+      buildDeckSet();
+      syncDeckUI();
+      save(true);
+      applySettingsUI();
+      if (curView === 'home') renderHome();
+      else if (curView === 'list') renderList(false);
+    }
   }
 
   async function syncNow(opts) {

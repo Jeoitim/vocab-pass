@@ -109,7 +109,9 @@ function swipeCard(el, startX, endX) {
   for (const term of banned) {
     assert(!visibleText.toLowerCase().includes(term.toLowerCase()), '界面无技术术语：' + term);
   }
-  assert(visibleText.includes('考研词汇来源') && visibleText.includes('考试大纲'), '界面包含考研词汇来源说明');
+  for (const deckName of ['考研英语：', '四级：', '六级：', '雅思：', '托福：', 'GRE：']) {
+    assert(visibleText.includes(deckName), '界面包含词库来源说明：' + deckName);
+  }
 
   assert(errs.length === 0, '无 JS 运行时错误' + (errs.length ? '：' + errs[0] : ''));
   console.log(fails ? `\n${fails} 项失败` : '\n无痛模式与 FSRS 测试全部通过');

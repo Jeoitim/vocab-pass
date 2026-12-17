@@ -174,10 +174,17 @@
           <span>先刷还没见过的词，顺带巩固旧词</span>
         </button>
       </div>
-      <label class="switch painless-deriv-switch">
-        <input type="checkbox" id="set-painless-deriv">
-        <span>穿插关联派生词作为额外考核（约占 20%）</span>
-      </label>
+      <div class="painless-opts">
+        <label class="field limit-field">
+          <span>本轮过词</span>
+          <input id="inp-painless-limit" type="number" min="1" max="500" step="1" value="20" inputmode="numeric">
+          <span>词</span>
+        </label>
+        <label class="switch painless-deriv-switch">
+          <input type="checkbox" id="set-painless-deriv" checked>
+          <span>穿插关联派生词（约 20%）</span>
+        </label>
+      </div>
       <button class="btn primary big" id="btn-start">开始无痛过词</button>
       <div class="hint center" id="start-hint"></div>
 
@@ -199,14 +206,8 @@
           </div>
           <div class="row-between">
             <label class="field">
-              <span>本轮到</span>
-              <select id="sel-limit">
-                <option value="30">30 词</option>
-                <option value="50" selected>50 词</option>
-                <option value="100">100 词</option>
-                <option value="200">200 词</option>
-                <option value="0">全部</option>
-              </select>
+              <span>本轮词数</span>
+              <input id="sel-limit" type="number" min="0" max="5000" step="1" value="20" inputmode="numeric" placeholder="0 为全部">
             </label>
             <label class="field">
               <span>顺序</span>

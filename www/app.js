@@ -63,8 +63,8 @@
     settings: {
       phon: true, autoSpeak: false, hideEx: false, skipKnown: true,
       font: 22, theme: 'auto', bg: 'desk', deskTod: 'auto', deck: 'kaoyan',
-      bgBlur: 0, bgShade: 30, pmode: 'mix', painlessDeriv: false,
-      kind: 'base', round: 'fresh', limit: 50, order: 'rand'
+      bgBlur: 0, bgShade: 30, pmode: 'mix', painlessDeriv: true,
+      kind: 'base', round: 'fresh', limit: 20, order: 'rand'
     },
     updated: 0
   };
@@ -455,7 +455,7 @@
   }
 
   function buildPainlessPool(pmode, limit, includeDeriv) {
-    const cap = limit > 0 ? limit : 50;
+    const cap = limit > 0 ? limit : 20;
     const basePool = buildOrderedByPmode(baseSet, pmode, cap);
     if (!includeDeriv || !derivSet.size) return basePool;
     const derivPool = buildOrderedByPmode(derivSet, pmode, 0);
@@ -688,7 +688,7 @@
   });
 
   /* ---------------- 概览 ---------------- */
-  const sel = { kind: 'base', round: 'fresh', limit: 50, order: 'rand', pmode: 'mix', painlessDeriv: false };
+  const sel = { kind: 'base', round: 'fresh', limit: 20, order: 'rand', pmode: 'mix', painlessDeriv: true };
   const PMODE_LABEL = { mix: '无痛混合', review: '优先复习', new: '优先新词' };
 
   function poolFor(kind, round) {
@@ -732,10 +732,10 @@
 
   function syncScopeFromSettings() {
     sel.pmode = S.settings.pmode || 'mix';
-    sel.painlessDeriv = !!S.settings.painlessDeriv;
+    sel.painlessDeriv = S.settings.painlessDeriv !== false;
     sel.kind = S.settings.kind || 'base';
     sel.round = S.settings.round || 'fresh';
-    sel.limit = S.settings.limit != null ? +S.settings.limit : 50;
+    sel.limit = S.settings.limit != null ? +S.settings.limit : 20;
     sel.order = S.settings.order || 'rand';
     $$('#chips-painless .pmode').forEach(b => {
       const on = b.dataset.pmode === sel.pmode;
@@ -743,6 +743,7 @@
       b.setAttribute('aria-checked', on ? 'true' : 'false');
     });
     if ($('#set-painless-deriv')) $('#set-painless-deriv').checked = sel.painlessDeriv;
+    if ($('#inp-painless-limit')) $('#inp-painless-limit').value = String(sel.limit > 0 ? sel.limit : 20);
     $$('#chips-kind .chip').forEach(x => x.classList.toggle('active', x.dataset.kind === sel.kind));
     $$('#chips-round .chip').forEach(x => x.classList.toggle('active', x.dataset.round === sel.round));
     if ($('#sel-limit')) $('#sel-limit').value = String(sel.limit);
@@ -823,11 +824,48 @@
     syncSettingsChanged();
     renderHome();
   });
+  function parseLimitInput(raw, allowZero) {
+    const n = parseInt(String(raw || '').trim(), 10);
+    if (isNaN(n) || n < 0) return 20;
+    if (n === 0) return allowZero ? 0 : 20;
+    return Math.min(allowZero ? 5000 : 500, n);
+  }
+  if ($('#inp-painless-limit')) {
+    const onPainlessLimit = e => {
+      const val = parseLimitInput(e.target.value, false);
+      sel.limit = val;
+      S.settings.limit = val;
+      if (e.type === 'change') e.target.value = String(val);
+      if ($('#sel-limit')) $('#sel-limit').value = String(val);
+      save();
+      syncSettingsChanged();
+    };
+    $('#inp-painless-limit').addEventListener('change', onPainlessLimit);
+    $('#inp-painless-limit').addEventListener('input', e => {
+      const n = parseInt(e.target.value, 10);
+      if (n >= 1 && n <= 500) {
+        sel.limit = n;
+        S.settings.limit = n;
+        if ($('#sel-limit')) $('#sel-limit').value = String(n);
+      }
+    });
+  }
   $('#sel-limit').addEventListener('change', e => {
-    sel.limit = +e.target.value;
-    S.settings.limit = sel.limit;
+    const val = parseLimitInput(e.target.value, true);
+    sel.limit = val;
+    S.settings.limit = val;
+    e.target.value = String(val);
+    if ($('#inp-painless-limit') && val > 0) $('#inp-painless-limit').value = String(Math.min(500, val));
     save();
     syncSettingsChanged();
+  });
+  $('#sel-limit').addEventListener('input', e => {
+    const n = parseInt(e.target.value, 10);
+    if (!isNaN(n) && n >= 0 && n <= 5000) {
+      sel.limit = n;
+      S.settings.limit = n;
+      if ($('#inp-painless-limit') && n > 0) $('#inp-painless-limit').value = String(Math.min(500, n));
+    }
   });
   $('#sel-order').addEventListener('change', e => {
     sel.order = e.target.value;
@@ -838,8 +876,9 @@
 
   function startPainlessSession(pmode) {
     const mode = pmode || S.settings.pmode || 'mix';
-    const withDeriv = !!S.settings.painlessDeriv;
-    const ids = buildPainlessPool(mode, 50, withDeriv);
+    const withDeriv = S.settings.painlessDeriv !== false;
+    const lim = sel.limit > 0 ? Math.min(500, sel.limit) : 20;
+    const ids = buildPainlessPool(mode, lim, withDeriv);
     if (!ids.length) { toast('当前词库还没有可过词汇'); return; }
     S.session = {
       ids, pos: 0, results: [], visited: {},

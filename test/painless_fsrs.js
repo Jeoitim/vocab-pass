@@ -42,15 +42,25 @@ function swipeCard(el, startX, endX) {
   const modes = [...w.document.querySelectorAll('#chips-painless .pmode')].map(b => b.dataset.pmode);
   assert(modes.includes('mix') && modes.includes('review') && modes.includes('new'), '提供无痛混合/优先复习/优先新词三种无痛模式');
   assert($('#chips-painless .pmode.active').dataset.pmode === 'mix', '默认选中无痛混合');
-  assert(!$('#set-painless-deriv').checked, '默认不穿插派生词，专注必备大纲词');
+  assert($('#set-painless-deriv').checked, '默认开启穿插关联派生词开关');
+  assert($('#inp-painless-limit').value === '20' && $('#sel-limit').value === '20', '无痛模式与手动模式默认本轮过词数量均为 20');
 
-  // 2. 启动无痛模式：隐藏手动三态按钮，默认只出大纲词
+  // 2. 启动无痛模式：隐藏手动三态按钮，默认 20 词按 80% 大纲 + 20% 派生词出题（且第 1 词为大纲词）
   $('#btn-start').click();
   assert(!$('#view-study').hidden, '点击开始无痛过词进入过词页');
   assert($('#markbar').hidden && $('#studytools').hidden, '无痛模式下隐藏手动熟悉/模糊/不会按钮');
   assert(!$('#painless-bar').hidden, '无痛模式下显示上一个/发音/下一个控制栏');
   const initSess = JSON.parse(w.localStorage.getItem('kv.state.v2')).session;
-  assert(initSess.ids.every(id => w.KV_WORDS[id].k === 'b'), '默认无痛过词队列全部为大纲词');
+  const initDerivs = initSess.ids.filter(id => w.KV_WORDS[id].k === 'd');
+  assert(initSess.ids.length === 20 && initDerivs.length === 4, '默认无痛过词队列为 20 词（16 大纲 + 4 关联派生）');
+
+  // 关闭穿插派生词开关后再测：队列全部为大纲词
+  $('#btn-quit').click();
+  $('#set-painless-deriv').checked = false;
+  $('#set-painless-deriv').dispatchEvent(new w.Event('change', { bubbles: true }));
+  $('#btn-start').click();
+  const baseOnlySess = JSON.parse(w.localStorage.getItem('kv.state.v2')).session;
+  assert(baseOnlySess.ids.length === 20 && baseOnlySess.ids.every(id => w.KV_WORDS[id].k === 'b'), '关闭穿插派生词后队列全部为 20 个大纲词');
 
   // 3. 左滑快速跳过（未展开释义）→ 禁止一次毕业，首次标注为「模糊」并安排 2 天后二次确认
   const w1 = $('#card-word').textContent;
@@ -87,7 +97,7 @@ function swipeCard(el, startX, endX) {
   const newKey = markedKeys2.find(k => k !== markedKeys1[0]);
   assert(state.marks[newKey] === 3, '展开释义后较久停留自动标注为「不会」');
   assert(state.fsrs[newKey] && state.fsrs[newKey].lapses === 1, 'FSRS 记录遗忘并安排短间隔复习');
-  assert(state.session.ids.length === 51 && state.session.ids[7] === +newKey, '难词在本轮 6 词后轻度复现一次');
+  assert(state.session.ids.length === 21 && state.session.ids[7] === +newKey, '难词在本轮 6 词后轻度复现一次');
 
   // 5b. 模拟 2 天后第二次快速滑过 w1 → 晋升为「熟悉」；多次模糊的词稳定性与间隔持续拉长
   const k1 = markedKeys1[0];
@@ -132,15 +142,18 @@ function swipeCard(el, startX, endX) {
   $('#btn-start').click();
   assert($('#study-label').textContent.includes('优先新词'), '优先新词模式会话标题正确');
 
-  // 6b. 开启「穿插关联派生词」以及手动选择「全部词」时，按 20% 固定比例穿插且优先关联本次大纲词
+  // 6b. 手动输入本轮词数为 50，开启「穿插关联派生词」以及手动选择「全部词」时，按 20% 固定比例穿插且优先关联本次大纲词
   $('#btn-quit').click();
+  $('#inp-painless-limit').value = '50';
+  $('#inp-painless-limit').dispatchEvent(new w.Event('change', { bubbles: true }));
+  assert($('#sel-limit').value === '50', '修改无痛过词数量同步更新手动模式默认值');
   $('#set-painless-deriv').checked = true;
   $('#set-painless-deriv').dispatchEvent(new w.Event('change', { bubbles: true }));
   $('#btn-start').click();
   const mixSess = JSON.parse(w.localStorage.getItem('kv.state.v2')).session;
   const mixDerivs = mixSess.ids.filter(id => w.KV_WORDS[id].k === 'd');
   const mixBases = new Set(mixSess.ids.filter(id => w.KV_WORDS[id].k === 'b').map(id => w.KV_WORDS[id].w.toLowerCase()));
-  assert(mixSess.ids.length === 50 && mixDerivs.length === 10, '无痛穿插派生词按 20% 固定比例添加（50 词含 10 派生词）');
+  assert(mixSess.ids.length === 50 && mixDerivs.length === 10, '无痛自定义 50 词穿插派生词按 20% 固定比例添加（50 词含 10 派生词）');
   const relatedHits = mixDerivs.filter(id => {
     const x = w.KV_WORDS[id];
     if (x.r && x.r.some(r => mixBases.has(String(r[0]).toLowerCase()))) return true;
@@ -154,13 +167,16 @@ function swipeCard(el, startX, endX) {
   });
   assert(relatedHits.length >= 6, '穿插的派生词优先与本次大纲词同根关联（命中 ' + relatedHits.length + '/10）');
 
-  // 手动模式选「全部词」同样按 20% 固定比例添加派生词
+  // 手动模式自定义输入 15 词，选「全部词」按 20% 固定比例添加派生词（15 词含 3 派生词）
   $('#btn-quit').click();
+  $('#sel-limit').value = '15';
+  $('#sel-limit').dispatchEvent(new w.Event('change', { bubbles: true }));
+  assert($('#inp-painless-limit').value === '15', '手动模式输入词数同步更新默认过词数量');
   $('#chips-kind .chip[data-kind="all"]').click();
   $('#btn-start-manual').click();
   const manualAllSess = JSON.parse(w.localStorage.getItem('kv.state.v2')).session;
   const manualDerivs = manualAllSess.ids.filter(id => w.KV_WORDS[id].k === 'd');
-  assert(manualAllSess.ids.length === 50 && manualDerivs.length === 10, '手动选择全部词按 20% 固定比例添加派生词');
+  assert(manualAllSess.ids.length === 15 && manualDerivs.length === 3, '手动模式自定义 15 词且全部词按 20% 固定比例添加派生词');
 
   // 点击额外派生词卡片进入词表派生词筛选
   $('#btn-quit').click();

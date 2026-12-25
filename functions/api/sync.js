@@ -12,18 +12,17 @@ function policy(env) {
     ...retention(env),
     max: integer(env, 'MAX_SYNC_RECORDS', 300),
     bytes: integer(env, 'MAX_PAYLOAD_BYTES', 524288, 1900000),
-    hourly: integer(env, 'MAX_CREATIONS_PER_HOUR', 5),
     challenge: env.TURNSTILE_ENABLED !== 'false'
   };
 }
 
-async function verify(request, env, uid, token, ip) {
+async function verify(request, env, uid, token) {
   if (!env.TURNSTILE_SECRET || !env.TURNSTILE_SITE_KEY) return 'SYNC_CONFIG_ERROR';
   if (typeof token !== 'string' || !token || token.length > 2048) return 'TURNSTILE_REQUIRED';
   try {
     const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST', signal: AbortSignal.timeout(8000),
-      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token, remoteip: ip })
+      body: new URLSearchParams({ secret: env.TURNSTILE_SECRET, response: token })
     });
     if (!res.ok) return 'TURNSTILE_UNAVAILABLE';
     const data = await res.json();
@@ -45,28 +44,22 @@ async function conflict(db, uid, reply) {
 
 async function create(request, env, cfg, uid, payload, token, reply) {
   const db = env.DB;
-  const ip = request.headers.get('CF-Connecting-IP');
-  if (!ip || !env.SYNC_IP_SECRET) return reply(503, { error: 'SYNC_CONFIG_ERROR' });
   if (cfg.challenge) {
-    const error = await verify(request, env, uid, token, ip);
+    const error = await verify(request, env, uid, token);
     if (error) return reply(['TURNSTILE_UNAVAILABLE','SYNC_CONFIG_ERROR'].includes(error) ? 503 : 403, { error });
   }
-  const key = await crypto.subtle.importKey('raw', encoder.encode(env.SYNC_IP_SECRET),
-    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  const source = hex(await crypto.subtle.sign('HMAC', key, encoder.encode(ip)));
   const proof = cfg.challenge ? await digest(token) : crypto.randomUUID();
   const nonce = crypto.randomUUID();
   const now = Date.now();
   // D1 batch 串行事务。仅本次通过全部检查才会有匹配的 nonce，第二条失败则整体回滚。
-  // 容量与限流参数直接绑定在写语句，库中不保存第二份配置。
+  // 保留已部署表的非空 source 列，固定写入空串。事件仅用于防止验证凭证重放。
   const [event] = await db.batch([
     db.prepare(`INSERT INTO sync_creations (proof, nonce, source, created_at)
-      SELECT ?, ?, ?, ?
+      SELECT ?, ?, '', ?
       WHERE NOT EXISTS (SELECT 1 FROM progress WHERE uid = ?)
-        AND (SELECT count(*) FROM sync_creations WHERE source = ? AND created_at > ?) < ?
         AND (SELECT count(*) FROM progress) < ?
       ON CONFLICT(proof) DO NOTHING`)
-      .bind(proof, nonce, source, now, uid, source, now - HOUR, cfg.hourly, cfg.max),
+      .bind(proof, nonce, now, uid, cfg.max),
     db.prepare(`INSERT INTO progress (uid, ver, payload, updated_at, last_accessed_at)
       SELECT ?, 1, ?, ?, ? WHERE EXISTS
       (SELECT 1 FROM sync_creations WHERE proof = ? AND nonce = ?)`)
@@ -78,14 +71,10 @@ async function create(request, env, cfg, uid, payload, token, reply) {
   // 仅失败时诊断原因，不参与准入决策。
   const reason = await db.prepare(`SELECT
     EXISTS(SELECT 1 FROM progress WHERE uid = ?) AS present,
-    EXISTS(SELECT 1 FROM sync_creations WHERE proof = ?) AS replay,
-    (SELECT created_at FROM sync_creations WHERE source = ? AND created_at > ?
-      ORDER BY created_at DESC LIMIT 1 OFFSET ?) AS limited`)
-    .bind(uid, proof, source, now - HOUR, cfg.hourly - 1).first();
+    EXISTS(SELECT 1 FROM sync_creations WHERE proof = ?) AS replay`)
+    .bind(uid, proof).first();
   if (reason.present) return conflict(db, uid, reply);
   if (reason.replay) return reply(403, { error: 'TURNSTILE_EXPIRED' });
-  if (reason.limited != null) return reply(429, { error: 'SYNC_CREATE_RATE_LIMIT' },
-    { 'Retry-After': String(Math.max(1, Math.ceil((reason.limited + HOUR - now) / 1000))) });
   return reply(507, { error: 'SYNC_CAPACITY_FULL' });
 }
 

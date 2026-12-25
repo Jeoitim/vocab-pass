@@ -2681,7 +2681,6 @@
       TURNSTILE_EXPIRED: '验证已过期或已使用，请重新申请。',
       TURNSTILE_INVALID: '验证未通过，请重新申请。',
       TURNSTILE_UNAVAILABLE: '验证服务暂时不可用，请稍后再试。',
-      SYNC_CREATE_RATE_LIMIT: '当前网络申请次数过多，请稍后再试。',
       INVALID_PROGRESS: '进度格式不受支持，请先导出备份。'
     };
     if (error === 'SYNC_CAPACITY_FULL') {

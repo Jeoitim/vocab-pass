@@ -42,17 +42,17 @@ function fixture(old = 0) {
       }
     }
   };
-  const env = { DB, TURNSTILE_ENABLED: 'false', SYNC_IP_SECRET: 'local-fixture' };
-  function request(key, method, { create = false, ver = 0, ip = '192.0.2.1', token,
+  const env = { DB, TURNSTILE_ENABLED: 'false' };
+  function request(key, method, { create = false, ver = 0, token,
       payload = { marks: {} }, proof = key, headers = {}, body } = {}) {
     const req = new Request('https://example.org/api/sync' + (key ? '' : '?capacity'), {
-      method, headers: { 'CF-Connecting-IP': ip, 'X-Sync-Uid': id(key), 'If-Match': '"v' + ver + '"',
+      method, headers: { 'X-Sync-Uid': id(key), 'If-Match': '"v' + ver + '"',
         ...(create ? { 'X-Sync-Create': '1' } : {}), ...headers },
       body: body ?? (method === 'PUT' ? JSON.stringify({ payload, token }) :
         method === 'DELETE' ? JSON.stringify({ key: proof }) : undefined),
       duplex: 'half'
     });
-    return onRequest({ request: req, env });
+    return guard({ request: req, env, next: () => onRequest({ request: req, env }) });
   }
   const create = (key, opts) => request(key, 'PUT', { create: true, ...opts });
   const count = () => db.prepare('SELECT count(*) AS n FROM progress').get().n;
@@ -99,6 +99,7 @@ test('默认拒绝未配置验证、校验域名/用途/绑定、网络异常、
     calls++;
     assert.equal(url, 'https://challenges.cloudflare.com/turnstile/v0/siteverify');
     assert.equal(opts.body.get('response'), 'fixture-token');
+    assert.equal(opts.body.has('remoteip'), false);
     if (!bad) throw new Error('offline');
     return Response.json({ success: true, hostname: 'example.org', action: 'sync_create',
       cdata: sha('create:' + id('a')), ...bad });
@@ -125,25 +126,58 @@ test('默认拒绝未配置验证、校验域名/用途/绑定、网络异常、
   assert.match((await request('a','OPTIONS')).headers.get('Access-Control-Allow-Methods'), /DELETE/);
 });
 
-test('滑动一小时只计成功，删除不重置，事务失败不扣次数，突发保护跨接口', async () => {
-  const { create, request, db, count } = fixture();
+test('同一校园网可连续申请不同记录，无来源头也能创建，验证凭证仍只能用一次', async t => {
+  const { env, create, db, count } = fixture();
+  Object.assign(env, { TURNSTILE_ENABLED: 'true', TURNSTILE_SECRET: 'fixture', TURNSTILE_SITE_KEY: 'fixture' });
+  t.mock.method(globalThis, 'fetch', async (_, opts) => {
+    assert.equal(opts.body.has('remoteip'), false);
+    return Response.json({ success: true, hostname: 'example.org', action: 'sync_create',
+      cdata: sha('create:' + id(opts.body.get('response'))) });
+  });
+  const headers = { 'CF-Connecting-IP': '192.0.2.1' };
+  const responses = await Promise.all(Array.from({length: 80}, (_, i) => {
+    const token = 'campus-' + i;
+    return create(token, { headers, token });
+  }));
+  assert.ok(responses.every(r => r.status === 200));
+  assert.equal((await create('other', { token: 'other' })).status, 200);
+  assert.equal((await create('wrong', { token: 'campus-1', headers })).status, 403);
+  assert.equal(count(), 81);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sync_creations WHERE source <> ''").get().n, 0);
+});
+
+test('创建失败回滚验证事件，旧的防重放记录可正常回收', async () => {
+  const { create, db, count } = fixture();
   db.exec("CREATE TRIGGER fail BEFORE INSERT ON progress BEGIN SELECT RAISE(ABORT, 'fixture'); END");
   assert.equal((await create('x')).status, 503);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sync_creations').get().n, 0);
   db.exec('DROP TRIGGER fail');
-  const responses = await Promise.all(Array.from({length: 10}, (_,i) => create(String(i))));
-  assert.equal(count(), 5);
-  assert.equal(responses.filter(r => r.status === 429).length, 5);
-  await request('0','DELETE');
-  const limited = await create('y');
-  assert.equal(limited.status, 429);
-  assert.ok(Number(limited.headers.get('Retry-After')) > 3500);
-  assert.equal((await create('y',{ip:'192.0.2.2'})).status, 200);
+  assert.equal((await create('x')).status, 200);
   db.exec('UPDATE sync_creations SET created_at = created_at - 3600001');
   assert.equal((await create('z')).status, 200);
-  for (const path of ['sync','dav','bing']) {
-    const result = guard({ request: new Request('https://example.org/api/'+path,
-      {headers:{'CF-Connecting-IP':'192.0.2.3'}}), env:{API_BURST_LIMIT:2}, next:()=>new Response() });
-    assert.equal(result.status, path === 'bing' ? 429 : 200);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sync_creations').get().n, 1);
+  assert.equal(count(), 2);
+});
+
+test('突发保护隔离不同记录和接口，单条记录换网络仍受保护', async () => {
+  const { onRequest: protect } = await import('../functions/api/_middleware.js?burst-test');
+  function send(path, key, ip = '192.0.2.1') {
+    const headers = { 'CF-Connecting-IP': ip };
+    if (key) headers['X-Sync-Uid'] = id(key);
+    return protect({ request: new Request('https://example.org/api/' + path, { headers }),
+      env: { API_BURST_LIMIT: 2 }, next: () => new Response() });
+  }
+  assert.equal(send('sync','one').status, 200);
+  assert.equal(send('sync','one').status, 200);
+  const limited = send('sync','one','192.0.2.2');
+  assert.equal(limited.status, 429);
+  assert.ok(Number(limited.headers.get('Retry-After')) > 0);
+  assert.equal(send('sync','two').status, 200);
+  for (let i=0; i<17; i++) assert.equal(send('sync','key-'+i).status, 200);
+  assert.equal(send('sync','another').status, 429);
+  for (const path of ['dav','bing']) {
+    for (let i=0; i<20; i++) assert.equal(send(path).status, 200);
+    assert.equal(send(path).status, 429);
   }
 });
 

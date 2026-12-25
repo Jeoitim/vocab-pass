@@ -13,7 +13,7 @@
 
 请先阅读 https://github.com/Jeoitim/vocab-pass 的 README 和 docs/cloud-sync.md，使用仓库主线源码。通过官方授权页面让我登录，远程终端可用 Wrangler 设备授权。创建资源前，请让我确认目标账号和新项目名。不要改动已有项目、使用官方数据库或开通付费服务。
 
-请创建 Pages 站点和独立的 D1 数据库，初始化表结构，配置 Turnstile、密钥和限流，构建并发布网页。密钥只存入 Cloudflare Secrets，不要在聊天中显示或提交到仓库。定时清理如需部署，只开启统计模式。
+请创建 Pages 站点和独立的 D1 数据库，初始化表结构，配置 Turnstile 和密钥，构建并发布网页。密钥只存入 Cloudflare Secrets，不要在聊天中显示或提交到仓库。定时清理如需部署，只开启统计模式。
 
 完成后请检查站点和名额接口，把访问网址和同步地址发给我，带我用自己的设备完成首次验证和配对。若某一步权限不足，请告诉我在哪个页面点什么，以及哪些步骤还没完成。
 ```
@@ -41,20 +41,15 @@ npx wrangler@4 d1 create vocab-pass-db
 在 [Cloudflare 控制台](https://dash.cloudflare.com/) 的 Turnstile 中创建 Managed 小组件，添加 Pages 分配的域名和实际使用的自定义域名。
 
 - 把公开的 Site Key 填入 `wrangler.toml` 的 `TURNSTILE_SITE_KEY`。
-- 在 Pages 项目的生产环境中添加两个加密变量。`TURNSTILE_SECRET` 使用小组件的 Secret Key，`SYNC_IP_SECRET` 使用密码管理器生成的独立随机密钥。不要把密钥提交到仓库。
+- 在 Pages 项目的生产环境中，将小组件的 Secret Key 保存为加密变量 `TURNSTILE_SECRET`。不要把密钥提交到仓库。
 
 在 `wrangler.toml` 中按需调整下列默认值。
 
 | 配置 | 默认值 | 用途 |
 | --- | ---: | --- |
 | `MAX_SYNC_RECORDS` | 300 | 可同时保存的云端记录数 |
-| `MAX_CREATIONS_PER_HOUR` | 5 | 同一公网 IP 每小时可成功申请的名额数 |
 | `MAX_PAYLOAD_BYTES` | 524288 | 单条进度上限，默认 512 KiB |
 | `SYNC_RETENTION_DAYS` | 365 | 不活跃记录保留天数 |
-
-如果班级或学习小组共用校园网出口，可按预计同时申请的人数调整 `MAX_CREATIONS_PER_HOUR`。例如，20 人计划在同一节课首次申请，可将它设为 `"20"`。该值只限制新建，不改变总名额。
-
-公开服务建议保持 Turnstile 开启。使用自定义域名时，可为 `/api/` 配置 [Cloudflare 边缘限流](https://developers.cloudflare.com/waf/rate-limiting-rules/)，初始可设为每个 IP 每 10 秒 60 次请求。
 
 ### 3. 初始化数据库并发布
 

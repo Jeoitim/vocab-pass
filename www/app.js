@@ -68,9 +68,10 @@
     },
     updated: 0
   };
-  let S = load();
   let saveTimer = null;
   let storageStatus = { ls: false, idb: false, savedAt: 0, bytes: 0, err: '' };
+
+  let S = load();
 
   /* ---------- IndexedDB ---------- */
   const IDB = {
@@ -1964,6 +1965,7 @@
       `已学大纲 <b>${c.marked}</b> 词 · 额外过完派生 <b>${c.derivMarked}</b> 词 · 最近保存：${S.updated ? new Date(S.updated).toLocaleTimeString() : '—'}`;
     syncLoadInputs();
     syncPaint();
+    showCapacity(syncEndpoint(loadSyncCfg()));
     davPaint();
   }
   $('#set-phon').addEventListener('change', e => { S.settings.phon = e.target.checked; save(true); if (curView === 'study') renderCard(); });
@@ -2174,20 +2176,26 @@
   let syncPushTimer = null;
   let syncBusy = false;
   let syncBackoffUntil = 0;
-  let syncBackoffMs = 60000;
   let syncLastPullAt = 0;
 
   function loadSyncCfg() {
     try { return JSON.parse(localStorage.getItem(SYNC_CFG_KEY) || '{}'); } catch (e) { return {}; }
   }
   function saveSyncCfg(cfg) {
-    try { localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(cfg)); } catch (e) { }
+    try {
+      localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(cfg));
+      return true;
+    } catch {
+      toast('浏览器无法保存同步设置，请检查本机存储权限');
+      return false;
+    }
   }
   function loadSyncMeta() {
     try {
       const m = JSON.parse(localStorage.getItem(SYNC_META_KEY) || '{}');
       return {
         ver: m.ver || 0,
+        fingerprint: m.fingerprint,
         lastSyncAt: m.lastSyncAt || 0,
         dirty: !!m.dirty,
         fullReplace: !!m.fullReplace,
@@ -2264,10 +2272,10 @@
     const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
     const seg = () => {
       let s = '';
-      for (let i = 0; i < 4; i++) s += alphabet[Math.floor(Math.random() * alphabet.length)];
+      for (let i = 0; i < 4; i++) s += alphabet[crypto.getRandomValues(new Uint8Array(1))[0] % alphabet.length];
       return s;
     };
-    return 'VP-' + seg() + '-' + seg() + '-' + seg();
+    return 'VP-' + Array.from({ length: 6 }, seg).join('-');
   }
 
   // 紧凑编解码：少于 600 词用稀疏 JSON，多于 600 词自动切 2-bit 打包 + Base64（全量 18k 词仅 ~6 KB）
@@ -2305,7 +2313,10 @@
     if (obj.mf === 'b2' && typeof obj.m === 'string') {
       const bin = atob(obj.m);
       const out = {};
-      const limit = obj.n || bin.length * 4;
+      const limit = obj.n ?? bin.length * 4;
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 65536 || Math.ceil(limit / 4) !== bin.length) {
+        throw new Error('无法识别云端进度');
+      }
       for (let idx = 0; idx < limit; idx++) {
         const b = bin.charCodeAt(idx >> 2) || 0;
         const m = (b >> ((idx & 3) * 2)) & 3;
@@ -2431,7 +2442,10 @@
 
   function unpackSyncPayload(raw) {
     const o = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!o || typeof o !== 'object') return null;
+    const marks = o?.mf === 'sp' ? o.m : o?.marks;
+    const validMarks = o?.mf === 'b2' ? typeof o.m === 'string'
+      : marks && typeof marks === 'object' && !Array.isArray(marks);
+    if (!validMarks || (o.ff && o.ff !== 'b10')) throw new Error('无法识别云端进度');
     const fsrs = (o.ff === 'b10' && typeof o.f === 'string')
       ? decodeFsrsBinary(o.f)
       : decodeFsrsCompact(o.f || o.fsrs);
@@ -2444,10 +2458,88 @@
   }
 
   function syncEndpoint(cfg) {
-    const ep = (cfg.endpoint || '').trim();
-    if (ep) return ep;
-    if (location.protocol === 'file:') return '';
-    return '/api/sync';
+    const raw = (cfg.endpoint || '').trim();
+    if (!raw) return location.protocol === 'file:' ? '' : '/api/sync';
+    try {
+      const url = new URL(raw, location.href);
+      if (url.username || url.password || url.search || url.hash) return '';
+      if (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(url.hostname))) return '';
+      if (url.pathname === '/') url.pathname = '/api/sync';
+      return url.href.replace(/\/$/, '');
+    } catch { return ''; }
+  }
+
+  const message = text => { $('#sync-msg').textContent = text; };
+  const retryKey = 'kv.sync.retry.v1';
+  let syncChanges = 0;
+  let failures = 0;
+  let retryAt = 0;
+  let capacity;
+  function retryUntil() {
+    try { retryAt = Math.max(retryAt, Number(localStorage.getItem(retryKey)) || 0); } catch {}
+    return retryAt;
+  }
+  function markRetry(response) {
+    const value = response.headers?.get('Retry-After');
+    let until = 0;
+    if (value) until = /^\d+$/.test(value) ? Date.now() + Number(value) * 1000 : Date.parse(value);
+    if (until > Date.now()) {
+      retryAt = Math.max(until, retryUntil());
+      try { localStorage.setItem(retryKey, String(retryAt)); } catch {}
+    }
+  }
+  async function syncFetch(url, init = {}) {
+    if (retryUntil() > Date.now()) throw new Error('请求过于频繁，请稍后再试');
+    const response = await fetch(url, { ...init, redirect: 'error', cache: 'no-store',
+      credentials: 'omit', signal: AbortSignal.timeout(20000) });
+    markRetry(response);
+    return response;
+  }
+  async function showCapacity(ep, refresh = false) {
+    const el = $('#sync-capacity');
+    if (!ep) { el.textContent = '请在下方填写同步服务地址。'; return; }
+    if (!refresh && capacity?.ep === ep && capacity.until > Date.now()) return capacity.promise;
+    const promise = (async () => {
+      try {
+        const r = await syncFetch(ep + '?capacity');
+        if (!r.ok) throw new Error();
+        const info = await r.json();
+        if (!Number.isInteger(info.total) || !Number.isInteger(info.used) || typeof info.turnstile !== 'boolean') throw new Error();
+        if (syncEndpoint(loadSyncCfg()) === ep) el.textContent =
+          '当前服务已用 ' + info.used + ' / ' + info.total + ' 个名额 · ' +
+          (info.available ? '可申请' : '暂满') + ' · 保留 ' + info.retentionDays + ' 天';
+        return info;
+      } catch {
+        if (syncEndpoint(loadSyncCfg()) === ep) el.textContent = '暂时无法获取名额信息';
+      }
+    })();
+    capacity = { ep, until: Date.now() + 30000, promise };
+    return promise;
+  }
+
+  // 验证在目标服务的 HTTPS 页面完成，file: 不直接加载第三方脚本。
+  function challenge(ep, site, uid) {
+    const target = new URL('/verify', new URL(ep, location.href));
+    const binding = sha256Fallback('create:' + uid);
+    target.hash = new URLSearchParams({ site, binding, origin: location.origin });
+    const popup = window.open(target.href, '_blank', 'popup,width=440,height=530');
+    return new Promise((resolve, reject) => {
+      if (!popup) return reject(new Error('请允许弹出验证窗口后重新申请'));
+      const end = Date.now() + 300000;
+      const timer = setInterval(() => {
+        if (popup.closed || Date.now() >= end) finish('');
+      }, 1000);
+      function finish(token) {
+        clearInterval(timer);
+        window.removeEventListener('message', receive);
+        if (token) resolve(token);
+        else reject(new Error('验证取消或已过期，请重新申请'));
+      }
+      function receive(e) {
+        if (e.origin === target.origin && e.source === popup && e.data?.binding === binding) finish(e.data.token);
+      }
+      window.addEventListener('message', receive);
+    });
   }
 
   function setSyncPill(state, text) {
@@ -2469,7 +2561,14 @@
     const cfg = loadSyncCfg();
     const stEl = $('#sync-state');
     const pendingCount = Object.keys(syncMeta.pendingMarks).length;
-    if (!cfg.key) {
+    $('#btn-sync-delete').hidden = !cfg.key || syncBusy;
+    $('#btn-sync-save').disabled = syncBusy;
+    $('#btn-sync-apply').hidden = !cfg.paused || syncBusy;
+    if (cfg.paused && !syncBusy) {
+      stEl.textContent = '自动同步已暂停';
+      setSyncPill('off', '同步已暂停');
+      if (!$('#sync-msg').textContent) message('云端记录不存在或已过期，本机进度已保留。可重新申请名额。');
+    } else if (!cfg.key) {
       if (stEl) stEl.textContent = '未开启';
       setSyncPill('off', '未同步');
     } else if (syncBusy) {
@@ -2490,6 +2589,7 @@
   }
 
   function syncMarkChanged(i, val) {
+    syncChanges++;
     syncMeta.pendingMarks[i] = val;
     syncMeta.dirty = true;
     saveSyncMeta();
@@ -2497,12 +2597,14 @@
     syncSchedulePush(false);
   }
   function syncSettingsChanged() {
+    syncChanges++;
     syncMeta.dirty = true;
     saveSyncMeta();
     syncPaint();
     syncSchedulePush(false);
   }
   function syncMarkFullDirty() {
+    syncChanges++;
     syncMeta.fullReplace = true;
     syncMeta.pendingMarks = {};
     syncMeta.dirty = true;
@@ -2513,12 +2615,12 @@
 
   function syncSchedulePush(soon) {
     const cfg = loadSyncCfg();
-    if (!cfg.key || !syncEndpoint(cfg)) return;
+    if (!cfg.key || cfg.paused || !syncMeta.dirty || !syncEndpoint(cfg)) return;
     if (syncPushTimer) clearTimeout(syncPushTimer);
     syncPushTimer = setTimeout(() => {
       syncPushTimer = null;
       syncNow({ silent: true, pushOnly: true });
-    }, soon ? 1200 : SYNC_PUSH_DEBOUNCE);
+    }, Math.max(soon ? 1200 : SYNC_PUSH_DEBOUNCE, syncBackoffUntil - Date.now() + 20));
   }
 
   function mergeRemoteIntoLocal(remote) {
@@ -2560,122 +2662,202 @@
     }
   }
 
-  async function syncNow(opts) {
-    opts = opts || {};
+  function pauseMissing(cfg) {
+    clearTimeout(syncPushTimer);
+    saveSyncCfg({ ...cfg, paused: true });
+    message(syncMeta.ver ? '云端记录可能已过期或被删除。自动同步已暂停，本机进度已保留。'
+      : '未找到云端记录。请检查同步码，或用本机进度申请新名额。');
+    if (curView === 'settings') showCapacity(syncEndpoint(cfg));
+  }
+
+  async function responseError(r) {
+    let error;
+    try { error = (await r.json()).error; } catch {}
+    const messages = {
+      SYNC_CAPACITY_FULL: '当前服务名额已满，请稍后再申请。',
+      SYNC_CONFIG_ERROR: '服务尚未配置完成，请联系服务提供者。',
+      SYNC_DB_ERROR: '云端存储暂时不可用，本机进度已保留。',
+      TURNSTILE_REQUIRED: '请先完成人机验证。',
+      TURNSTILE_EXPIRED: '验证已过期或已使用，请重新申请。',
+      TURNSTILE_INVALID: '验证未通过，请重新申请。',
+      TURNSTILE_UNAVAILABLE: '验证服务暂时不可用，请稍后再试。',
+      SYNC_CREATE_RATE_LIMIT: '当前网络申请次数过多，请稍后再试。',
+      INVALID_PROGRESS: '进度格式不受支持，请先导出备份。'
+    };
+    if (error === 'SYNC_CAPACITY_FULL') {
+      $('#sync-full').hidden = false;
+      capacity = null;
+    }
+    const fallback = r.status === 429 ? '请求过于频繁，请稍后再试。' :
+      r.status === 413 ? '进度过大，请导出本地备份。' : '同步服务暂时不可用，本机进度已保留。';
+    return Object.assign(new Error(messages[error] || fallback), { status: r.status });
+  }
+
+  // 不把本机存盘时间视作进度变化。
+  const fingerprint = payload => sha256Fallback((typeof payload === 'string' ? payload : JSON.stringify(payload)).replace(/,"updated":\d+/, ''));
+
+  async function runSync(cfg, ep, opts) {
+    const uid = await syncKeyToUid(cfg.key, activeDeckLang());
+    const headers = { 'X-Sync-Uid': uid };
+    const current = () => {
+      const live = loadSyncCfg();
+      if (live.key !== cfg.key || live.endpoint !== cfg.endpoint || live.paused !== cfg.paused) throw new Error('同步设置已更改');
+    };
+    current();
+    if (opts.remove) {
+      const r = await syncFetch(ep, { method: 'DELETE', headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: cfg.key, lang: activeDeckLang() }) });
+      if (r.status !== 204) throw await responseError(r);
+      current();
+      if (!resetSync({ endpoint: cfg.endpoint, key: '' })) {
+        message('云端已删除，请检查本机存储权限后清除同步设置。');
+        return;
+      }
+      syncLoadInputs();
+      message('云端记录已删除，本机已停止同步，学习进度已保留。');
+      return;
+    }
+
+    let creating = !!opts.create;
+    if (cfg.paused) {
+      // 另一设备可能已主动重建，不能复用旧版本或丢弃本机已有的标记。
+      syncMeta.pendingMarks = { ...S.marks, ...syncMeta.pendingMarks };
+      syncMeta.dirty = true;
+    }
+    if (!creating && (!opts.pushOnly || !syncMeta.ver)) {
+      const getHeaders = { ...headers };
+      if (!cfg.paused && syncMeta.ver) getHeaders['If-None-Match'] = '"v' + syncMeta.ver + '"';
+      const r = await syncFetch(ep, { method: 'GET', headers: getHeaders });
+      syncLastPullAt = Date.now();
+      current();
+      if (r.status === 404) return pauseMissing(cfg);
+      if (r.status !== 304) {
+        if (!r.ok) throw await responseError(r);
+        const data = await r.json();
+        current();
+        const remote = unpackSyncPayload(data.payload);
+        if (!remote || !data.ver) throw new Error('无法识别云端进度');
+        syncMeta.ver = data.ver;
+        syncMeta.fingerprint = fingerprint(data.payload);
+        mergeRemoteIntoLocal(remote);
+      }
+    }
+
+    for (let attempt = 0; creating || syncMeta.dirty; attempt++) {
+      current();
+      const payload = packSyncPayload();
+      const stamp = fingerprint(payload);
+      const changes = syncChanges;
+      if (creating || stamp !== syncMeta.fingerprint) {
+        const body = JSON.stringify({ payload, token: creating ? opts.token : undefined });
+        const putHeaders = { ...headers, 'Content-Type': 'application/json',
+          'If-Match': '"v' + (creating ? 0 : syncMeta.ver) + '"' };
+        if (creating) putHeaders['X-Sync-Create'] = '1';
+        const r = await syncFetch(ep, { method: 'PUT', headers: putHeaders, body,
+          keepalive: !!opts.keepalive && new Blob([body]).size <= 60000 });
+        current();
+        if (r.status === 404) return pauseMissing(cfg);
+        if (r.status === 409) {
+          const data = await r.json();
+          current();
+          if (!data.ver || !data.payload) return pauseMissing(cfg);
+          const remote = unpackSyncPayload(data.payload);
+          syncMeta.ver = data.ver;
+          syncMeta.fingerprint = fingerprint(data.payload);
+          mergeRemoteIntoLocal(remote);
+          creating = false;
+          if (attempt) throw new Error('其他设备正在同步，请稍后重试');
+          continue;
+        }
+        if (!r.ok) throw await responseError(r);
+        const data = await r.json();
+        current();
+        if (!data.ok || !data.ver) throw new Error('未收到保存确认');
+        syncMeta.ver = data.ver;
+        syncMeta.fingerprint = stamp;
+      }
+      // 用户在网络请求期间仍可学习，后产生的改动留到下一次推送。
+      if (changes === syncChanges) {
+        syncMeta.dirty = syncMeta.fullReplace = false;
+        syncMeta.pendingMarks = {};
+      } else syncSchedulePush(false);
+      break;
+    }
+    if (cfg.paused) {
+      saveSyncCfg({ ...cfg, paused: false });
+      capacity = null;
+      $('#sync-full').hidden = true;
+      $('#sync-capacity').textContent = '已连接云端记录';
+    }
+    syncMeta.lastSyncAt = Date.now();
+    saveSyncMeta();
+    message('已同步 · ' + new Date().toLocaleTimeString());
+    if (!opts.silent) toast('同步完成');
+  }
+
+  async function syncNow(opts = {}) {
     const cfg = loadSyncCfg();
     const ep = syncEndpoint(cfg);
-    if (!cfg.key) {
-      if (!opts.silent) toast('请先输入或生成同步码');
-      return false;
+    if (syncBusy || (opts.pushOnly && !syncMeta.dirty)) return;
+    if (!cfg.key || !ep) {
+      if (!opts.silent) message(!cfg.key ? '请先输入或生成同步码' : '请填写可信的同步服务网址');
+      return;
     }
-    if (!ep) {
-      const m = '当前为本地打开模式，请先在「高级：自定义同步地址」填写同步网址';
-      if ($('#sync-msg')) $('#sync-msg').textContent = m;
-      if (!opts.silent) toast(m);
-      return false;
+    if (cfg.paused && !opts.create && !opts.remove && opts.silent) return;
+    if (retryUntil() > Date.now()) {
+      if (!opts.silent) message('请求过于频繁，请在 ' + new Date(retryUntil()).toLocaleTimeString() + ' 后再试。');
+      return;
     }
-    if (syncBusy) return false;
-    if (opts.silent && Date.now() < syncBackoffUntil) return false;
-
+    if (opts.silent && (Date.now() < syncBackoffUntil || failures >= 3 || navigator.onLine === false)) return;
+    if (!opts.silent) failures = 0;
     syncBusy = true;
     syncPaint();
-    const msgEl = $('#sync-msg');
-    if (msgEl && !opts.silent) msgEl.textContent = '同步中…';
-
+    clearTimeout(syncPushTimer);
+    if (!opts.silent) message('同步中…');
     try {
-      const uid = await syncKeyToUid(cfg.key, activeDeckLang());
-
-      // 1. 若并非纯推送模式，先带 If-None-Match 做 304 零流量拉取检查
-      if (!opts.pushOnly) {
-        const getHeaders = { 'X-Sync-Uid': uid };
-        if (syncMeta.ver > 0) getHeaders['If-None-Match'] = `"v${syncMeta.ver}"`;
-        const r = await fetch(ep, { method: 'GET', headers: getHeaders, cache: 'no-store' });
-        syncLastPullAt = Date.now();
-
-        if (r.status === 304) {
-          // 云端无变化，0 字节下载
-        } else if (r.status === 404) {
-          // 云端尚无记录：如果本地有数据则自动初始化推送
-          syncMeta.ver = 0;
-          if (Object.keys(S.marks).length > 0 || !opts.pullOnly) syncMeta.dirty = true;
-        } else if (r.ok) {
-          const data = await r.json();
-          const remote = unpackSyncPayload(data.payload);
-          syncMeta.ver = data.ver || 1;
-          mergeRemoteIntoLocal(remote);
-          if (!syncMeta.dirty) {
-            syncMeta.lastSyncAt = Date.now();
-            saveSyncMeta();
-          }
-        } else if (r.status === 429 || r.status === 503) {
-          throw new Error('服务暂时繁忙，请稍后再试');
-        } else {
-          throw new Error('同步失败，请稍后重试');
-        }
-      }
-
-      // 2. 若本地有未同步改动，则乐观锁推送（遇 409 自动合并并重试一次）
-      if (syncMeta.dirty && !opts.pullOnly) {
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const payload = packSyncPayload();
-          const putHeaders = {
-            'Content-Type': 'application/json',
-            'X-Sync-Uid': uid,
-            'If-Match': syncMeta.fullReplace ? '*' : `"v${syncMeta.ver}"`
-          };
-          const pr = await fetch(ep, {
-            method: 'PUT',
-            headers: putHeaders,
-            body: JSON.stringify({ payload }),
-            keepalive: !!opts.keepalive
-          });
-
-          if (pr.ok) {
-            const pdata = await pr.json();
-            syncMeta.ver = pdata.ver || (syncMeta.ver + 1);
-            syncMeta.dirty = false;
-            syncMeta.fullReplace = false;
-            syncMeta.pendingMarks = {};
-            syncMeta.lastSyncAt = Date.now();
-            saveSyncMeta();
-            break;
-          } else if (pr.status === 409) {
-            const cdata = await pr.json();
-            syncMeta.ver = cdata.ver || 0;
-            if (cdata.payload) {
-              const remote = unpackSyncPayload(cdata.payload);
-              mergeRemoteIntoLocal(remote);
-            }
-            // 继续下一轮循环把合并结果推上去
-          } else {
-            throw new Error('同步失败，请稍后重试');
-          }
-        }
-      }
-
-      // 成功后重置退避
-      syncBackoffMs = 60000;
-      syncBackoffUntil = 0;
-      if (msgEl) {
-        msgEl.textContent = `已同步 · ${new Date().toLocaleTimeString()}`;
-      }
-      if (!opts.silent) toast('同步完成');
-      return true;
+      const task = async () => {
+        // 等待其他标签的锁时，进度可能已经上传。
+        if (opts.silent && !syncMeta.dirty &&
+            (opts.pushOnly || Date.now() - syncMeta.lastSyncAt < SYNC_PULL_COOLDOWN && opts.resume)) return;
+        await runSync(cfg, ep, opts);
+        failures = syncBackoffUntil = 0;
+      };
+      if (navigator.locks) await navigator.locks.request('vocabpass-sync', task);
+      else await task();
     } catch (e) {
-      syncBackoffUntil = Date.now() + syncBackoffMs;
-      syncBackoffMs = Math.min(syncBackoffMs * 2, 15 * 60 * 1000);
-      if (msgEl) msgEl.textContent = '同步失败：' + (e && e.message || '网络错误');
-      if (!opts.silent) toast('同步失败：' + (e && e.message || '网络错误'));
-      return false;
+      const delay = Math.min(900000, 60000 * 2 ** failures * (1 + Math.random() * 0.25));
+      failures++;
+      syncBackoffUntil = Math.max(Date.now() + delay, retryUntil());
+      const text = e.name === 'Error' ? e.message : '网络连接失败，本机进度已保留。';
+      message(text);
+      if (!opts.silent) toast(text);
+      if (!opts.create && !opts.remove && !cfg.paused && failures < 3 &&
+          (!e.status || e.status === 429 || e.status >= 500)) {
+        clearTimeout(syncPushTimer);
+        syncPushTimer = setTimeout(() => syncNow({ silent: true }), Math.min(2147483647, syncBackoffUntil - Date.now() + 20));
+      }
     } finally {
       syncBusy = false;
       syncPaint();
     }
   }
 
+  function resetSync(cfg) {
+    clearTimeout(syncPushTimer);
+    failures = syncLastPullAt = syncBackoffUntil = 0;
+    if (!saveSyncCfg(cfg)) return false;
+    syncMeta = { ver: 0, lastSyncAt: 0, dirty: !!cfg.key && !!(Object.keys(S.marks).length || Object.keys(S.fsrs).length),
+      fullReplace: false, pendingMarks: cfg.key ? { ...S.marks } : {} };
+    saveSyncMeta();
+    $('#sync-full').hidden = true;
+    message('');
+    syncPaint();
+    return true;
+  }
+
   $('#sync-pill').addEventListener('click', () => {
     const cfg = loadSyncCfg();
-    if (!cfg.key) { go('settings'); return; }
+    if (!cfg.key || cfg.paused) { go('settings'); return; }
     syncNow({ silent: false });
   });
   $('#btn-sync-gen').addEventListener('click', () => {
@@ -2684,23 +2866,70 @@
     toast('已生成新同步码，点击「保存并同步」生效');
   });
   $('#btn-sync-save').addEventListener('click', async () => {
+    if (syncBusy) return;
     const prev = loadSyncCfg();
-    const key = ($('#sync-key').value || '').trim();
-    const endpoint = ($('#sync-endpoint').value || '').trim();
-    saveSyncCfg({ key, endpoint });
-    if (key !== prev.key) {
-      syncMeta = { ver: 0, lastSyncAt: 0, dirty: Object.keys(S.marks).length > 0, fullReplace: false, pendingMarks: Object.assign({}, S.marks) };
-      saveSyncMeta();
+    const key = $('#sync-key').value.trim();
+    const raw = $('#sync-endpoint').value.trim();
+    const endpoint = raw && syncEndpoint({ endpoint: raw });
+    if ((raw && !endpoint) || (key && !syncEndpoint({ endpoint }))) {
+      message('请在高级设置中填写可信的安全同步网址。');
+      return;
     }
-    syncPaint();
-    if (key) await syncNow({ silent: false });
+    if (key !== prev.key || endpoint !== (prev.endpoint || '')) {
+      if (!resetSync({ key, endpoint })) return;
+    }
+    if (key) await syncNow();
     else toast('已关闭云同步');
   });
+  $('#btn-sync-apply').addEventListener('click', async () => {
+    const cfg = loadSyncCfg();
+    const ep = syncEndpoint(cfg);
+    if (!cfg.paused || syncBusy || !ep || retryUntil() > Date.now()) {
+      if (retryUntil() > Date.now()) message('申请过于频繁，请稍后再试。');
+      return;
+    }
+    if ($('#sync-key').value.trim() !== cfg.key || syncEndpoint({ endpoint: $('#sync-endpoint').value }) !== ep) {
+      message('同步码或服务地址已修改，请先保存并同步。');
+      return;
+    }
+    if (!confirm('若同步码填写无误，将用本机进度申请一个新名额。继续吗？')) return;
+    $('#sync-full').hidden = true;
+    $('#btn-sync-apply').disabled = true;
+    try {
+      const info = await showCapacity(ep);
+      if (!info || (info.turnstile && !info.siteKey)) throw new Error('暂时无法申请，请稍后重试');
+      const uid = await syncKeyToUid(cfg.key, activeDeckLang());
+      const token = info.turnstile ? await challenge(ep, info.siteKey, uid) : undefined;
+      if (JSON.stringify(loadSyncCfg()) !== JSON.stringify(cfg)) return;
+      await syncNow({ create: true, token });
+    } catch (e) {
+      message(e.message);
+    } finally {
+      $('#btn-sync-apply').disabled = false;
+    }
+  });
+  $('#btn-sync-delete').addEventListener('click', async () => {
+    const cfg = loadSyncCfg();
+    const ep = syncEndpoint(cfg);
+    if (!cfg.key || syncBusy || !ep) return;
+    if ($('#sync-key').value.trim() !== cfg.key || syncEndpoint({ endpoint: $('#sync-endpoint').value }) !== ep) {
+      message('内容已修改，请先核对已保存的同步码和服务地址。');
+      return;
+    }
+    const host = new URL(ep, location.href).host;
+    if (!confirm('删除 ' + host + ' 上的云端进度？所有设备将失去这份云端记录，本机进度会保留。')) return;
+    if (!confirm('此操作无法撤销。将把当前保存的同步码发送给 ' + host + ' 核验并停止本机同步。确定删除？')) return;
+    await syncNow({ remove: true });
+  });
+  $('#btn-sync-local').onclick = () => { $('#sync-full').hidden = true; go('home'); };
+  $('#btn-sync-export').onclick = () => $('#btn-backup').click();
   $('#btn-sync-now').addEventListener('click', () => syncNow({ silent: false }));
   $('#btn-sync-link').addEventListener('click', async () => {
     const key = ($('#sync-key').value || loadSyncCfg().key || '').trim();
     if (!key) { toast('请先生成或填写同步码'); return; }
-    const link = location.origin + location.pathname + '#sync=' + encodeURIComponent(key);
+    const ep = syncEndpoint({ endpoint: $('#sync-endpoint').value });
+    if (!ep) return toast('请先填写安全的同步服务网址');
+    const link = new URL(ep, location.href).origin + '/#sync=' + encodeURIComponent(key);
     try {
       await navigator.clipboard.writeText(link);
       toast('已复制配对链接，在另一台设备打开即可同步');
@@ -2713,17 +2942,15 @@
     const h = location.hash || '';
     const m = h.match(/^#sync=([^&]+)/);
     if (!m) return;
-    const key = decodeURIComponent(m[1]).trim();
+    let key;
+    try { key = decodeURIComponent(m[1]).trim(); } catch { return; }
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
     if (!key) return;
     const cur = loadSyncCfg();
-    if (cur.key === key) { syncNow({ silent: true }); return; }
+    if (cur.key === key) return;
     if (confirm('检测到云同步配对码：\n' + key + '\n\n是否绑定此同步码并立即与云端合并进度？')) {
-      saveSyncCfg({ key, endpoint: cur.endpoint || '' });
-      syncMeta = { ver: 0, lastSyncAt: 0, dirty: false, fullReplace: false, pendingMarks: Object.assign({}, S.marks) };
-      saveSyncMeta();
-      syncPaint();
-      syncNow({ silent: false });
+      resetSync({ key, endpoint: '' });
+      syncLoadInputs();
     }
   }
 
@@ -2765,10 +2992,10 @@
     // 在线版走同源反代 /api/dav 解决坚果云 CORS；离线单文件版若配置了 syncEndpoint 则推导其 /api/dav
     let proxyUrl = '/api/dav';
     if (location.protocol === 'file:') {
-      const ep = (loadSyncCfg().endpoint || '').trim();
-      proxyUrl = ep ? ep.replace(/\/api\/sync\/?$/, '/api/dav') : target;
+      const ep = syncEndpoint(loadSyncCfg());
+      proxyUrl = ep ? new URL('/api/dav', ep).href : target;
     }
-    return fetch(proxyUrl, { method, headers, body, cache: 'no-store' });
+    return fetch(proxyUrl, { method, headers, body, cache: 'no-store', redirect: 'error' });
   }
   async function davPush() {
     const cfg = davCfg();
@@ -2890,6 +3117,39 @@
       if ((S.settings.bg || 'desk') === 'desk' && (S.settings.deskTod || 'auto') === 'auto') syncTheme();
     }, 60000);
 
+    window.addEventListener('storage', e => {
+      if (e.key === SYNC_CFG_KEY) {
+        clearTimeout(syncPushTimer);
+        syncLoadInputs();
+        syncPaint();
+      }
+      if (e.key === SYNC_META_KEY) {
+        const latest = loadSyncMeta();
+        syncChanges++;
+        syncMeta = latest;
+        syncPaint();
+      }
+      if (e.key === LS_KEY && e.newValue) {
+        try {
+          const other = normalize(JSON.parse(e.newValue));
+          if (other && other.updated >= S.updated) {
+            S.marks = other.marks;
+            S.fsrs = other.fsrs;
+            S.updated = other.updated;
+            if (curView === 'home') renderHome();
+          }
+        } catch {}
+      }
+    });
+    function resumeSync() {
+      if (!document.hidden && (syncMeta.dirty || Date.now() - syncLastPullAt > SYNC_PULL_COOLDOWN)) {
+        if (syncMeta.dirty) syncSchedulePush(false);
+        else syncNow({ silent: true, resume: true });
+      }
+    }
+    window.addEventListener('online', resumeSync);
+    window.addEventListener('focus', resumeSync);
+
     // 切后台/关闭前存盘并尝试低开销推送；切回前台冷却 60s 后拉取
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
@@ -2897,9 +3157,7 @@
         if (syncMeta.dirty && loadSyncCfg().key) syncNow({ silent: true, pushOnly: true, keepalive: true });
       } else {
         if ((S.settings.bg || 'desk') === 'desk') syncTheme();
-        if (loadSyncCfg().key && Date.now() - syncLastPullAt > SYNC_PULL_COOLDOWN) {
-          syncNow({ silent: true, pullOnly: !syncMeta.dirty });
-        }
+        resumeSync();
       }
     });
     window.addEventListener('pagehide', () => {

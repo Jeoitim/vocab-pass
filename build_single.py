@@ -34,7 +34,7 @@ os.makedirs('dist/site', exist_ok=True)
 os.makedirs('dist/site/desk', exist_ok=True)
 for image in desk_images:
     shutil.copyfile(image, Path('dist/site/desk') / image.name)
-for f in ['index.html','style.css','app.js','data.js','manifest.webmanifest']:
+for f in ['index.html','_routes.json','verify.html','style.css','app.js','data.js','manifest.webmanifest']:
     open('dist/site/'+f,'w',encoding='utf-8').write(open('www/'+f,encoding='utf-8').read())
 os.makedirs('dist/site/icons', exist_ok=True)
 for f in os.listdir('www/icons'):

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>申请同步名额 · VocabPass</title>
+<style>
+  body {font:16px/1.7 system-ui; margin:12vh auto; width:min(90%,24rem); color:#284b45}
+  h1 {font-size:1.3rem}
+</style>
+<h1>申请同步名额</h1>
+<p id="msg">请完成验证，随后回到原来的学习页面。</p>
+<div id="check"></div>
+<script>
+  const params = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', location.pathname);
+  const msg = document.getElementById('msg');
+  const origin = params.get('origin');
+  function finish(token) {
+    msg.textContent = token ? '验证成功，可以关闭此页面。' : '验证失败，请返回学习页面重新申请。';
+    if (window.opener) window.opener.postMessage({ binding: params.get('binding'), token }, origin === 'null' ? '*' : origin);
+    if (token) setTimeout(() => window.close(), 500);
+  }
+  function start() {
+    if (!window.opener || !/^[a-f0-9]{64}$/.test(params.get('binding'))) return finish('');
+    turnstile.render('#check', {
+      sitekey: params.get('site'), action: 'sync_create', cData: params.get('binding'),
+      callback: finish, 'error-callback': () => finish(''), 'expired-callback': () => finish(''), retry: 'never'
+    });
+  }
+</script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?onload=start&amp;render=explicit" async defer onerror="finish('')"></script>
+</html>

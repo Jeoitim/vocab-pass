@@ -470,26 +470,39 @@
     <div class="panel">
       <div class="panel-head"><h3>多端同步</h3><span class="hint" id="sync-state">未开启</span></div>
       <div class="hint" style="margin-bottom:10px">
-        无需注册账号：生成一串同步码并在另一台设备输入（或打开配对链接）即可自动同步，离线过词后联网也会自动合并进度。
+        官方免费云同步目前提供 300 个名额。核心学习、本地存储和导入导出始终免费，不受名额限制。连续 365 天未使用云同步的记录将自动清除并释放名额，本机进度不受影响。
+        <br>无需注册。在其他设备输入同一同步码即可合并进度。同步码无法从服务器找回，请妥善保管，勿公开配对链接，并定期备份学习记录。
+        <div id="sync-capacity" role="status"></div>
       </div>
       <div class="field">
         <span>同步码</span>
-        <input id="sync-key" type="text" placeholder="点击右侧生成，或输入已有同步码" autocomplete="off" spellcheck="false">
+        <input id="sync-key" type="text" placeholder="生成新码或输入已有同步码" autocomplete="off" spellcheck="false">
       </div>
       <div class="row-gap wrap">
         <button class="btn primary" id="btn-sync-save">保存并同步</button>
         <button class="btn" id="btn-sync-gen">生成新码</button>
         <button class="btn ghost" id="btn-sync-link">复制配对链接</button>
         <button class="btn ghost" id="btn-sync-now">立即同步</button>
+        <button class="btn ghost" id="btn-sync-delete" hidden>删除云端记录</button>
       </div>
       <details class="fold" style="margin-top:10px">
         <summary>高级：自定义同步地址</summary>
+        <div class="hint">在线使用可留空。本地打开请填写可信服务的网址，备份也可能通过该服务传输。改用其他服务时请生成新码。</div>
         <div class="field" style="margin-top:8px">
           <span>服务地址</span>
-          <input id="sync-endpoint" type="text" placeholder="留空使用默认服务，本地打开时可填写完整网址" autocomplete="off">
+          <input id="sync-endpoint" type="text" placeholder="https://你的域名/api/sync" autocomplete="off">
         </div>
       </details>
-      <div class="hint" id="sync-msg" style="margin-top:8px"></div>
+      <div class="hint" id="sync-msg" role="status" style="margin-top:8px"></div>
+      <button class="btn primary" id="btn-sync-apply" hidden>用本机进度申请名额</button>
+      <div id="sync-full" hidden>
+        <p class="hint">官方免费云同步服务暂时达到容量上限。您的本地学习、词库及备份功能不受影响。长期不活跃的云端记录将自动回收并释放名额。您也可以通过自部署获得独立的云同步服务。</p>
+        <div class="row-gap wrap">
+          <button class="btn" id="btn-sync-local">关闭并继续本地学习</button>
+          <button class="btn" id="btn-sync-export">导出本地学习记录</button>
+          <a class="btn ghost" href="https://github.com/Jeoitim/vocab-pass/blob/main/docs/cloud-sync.md" target="_blank" rel="noopener noreferrer">查看自部署指南</a>
+        </div>
+      </div>
     </div>
 
     <!-- 卡片设置 -->

@@ -15,6 +15,14 @@
 
 ---
 
+## 免费使用与云同步
+
+VocabPass 的核心学习功能永久免费且开源。官方免费云同步服务采用有限容量运营模式，目前提供 **300 个有效同步名额**。每个语言的云端记录各占一个名额。连续 365 天未使用云同步的记录到期后会自动清理，实际回收会留出访问记录误差和定时任务的时间。本地使用、导入导出和自行部署始终可选。未来如有更大规模的托管需求，可通过可选付费云服务覆盖服务器及维护成本。
+
+在设置中生成或输入同步码，保存后会先查找云端进度。没有记录时，确认申请并完成验证。服务满额、断网或记录到期都不会清空本机进度。同步码和配对链接请勿分享，服务器不能找回同步码。请定期导出备份。删除云端记录需要二次确认，其他设备发现记录消失后也会暂停自动同步。
+
+[官方部署与自部署指南](docs/cloud-sync.md) · [容量估算、风险和回滚](docs/cloud-sync.md#资源预算)
+
 ## 启发与产品理念
 
 ### 启发来源
@@ -65,8 +73,8 @@ VocabPass 受到「**无痛单词**」产品理念的深刻启发：传统背单
 - **本地双写存储**：`localStorage` 同步快照（秒开）+ `IndexedDB` 主副本（大容量、防丢失），支持随时导出/恢复 JSON 备份。
 - **Cloudflare D1 主力云同步（`/api/sync`）**：
   - 免注册同步码（客户端 SHA-256 派生 `X-Sync-Uid`）。
-  - `If-None-Match` + `ETag` 实现 304 零流量检查。
-  - 词条标记支持稀疏 JSON / 2-bit Base64 紧凑打包；FSRS 状态采用**定长 10 字节二进制 + Base64 编码**（`ff: "b10"`，每词固定 10 字节存 `wordIdx / s / d / last / dueDelta / reps / lapses / st`，考研 5490 词全量约 73.5 KB，GRE 全量含派生约 246 KB；服务端单次同步上限已扩容至 **512 KB**，可覆盖约 38,000 词），向下兼容旧 JSON 格式，多端合并按 `last` 时间戳保留最新记录。
+  - `If-None-Match` + `ETag` 实现 304 无响应体检查（仍计请求和查库）。
+  - 词条标记支持稀疏 JSON / 2-bit Base64 紧凑打包；FSRS 状态采用**定长 10 字节二进制 + Base64 编码**（`ff: "b10"`，每词固定 10 字节存 `wordIdx / s / d / last / dueDelta / reps / lapses / st`，考研 5490 词全量约 73.5 KB，GRE 全量含派生约 246 KB；服务端单次同步上限已扩容至 **512 KiB（524288 UTF-8 字节）**，可覆盖约 38,000 词），向下兼容旧 JSON 格式，多端合并按 `last` 时间戳保留最新记录。
   - **多语言可扩展设计**：同步 UID 已预留语言命名空间（英语沿用 `vocabpass:v1:<key>`，未来新增日语等语言时自动派生 `vocabpass:v1:<lang>:<key>`），用户仅需 1 个同步码即可在云端按语言独立分片同步；朗读接口亦按词库 `lang` 自动切换语音。
   - **同步范围隔离**：仅同步学习标记、FSRS 进度与词库/过词范围偏好（`deck`, `pmode`, `kind`, `round`, `limit`, `order`, `skipKnown`）；外观、壁纸、模糊度、背景压暗（默认 `30%`）与深浅主题仅保存于本机，不在设备间互相覆盖。
   - 乐观锁 `If-Match` 推送，遇 `409 Conflict` 自动拉取合并增量后重试；20 秒延迟合并推送降低请求开销。
@@ -129,13 +137,8 @@ node test/run2.js            # 词库与手动过词功能测试
 node test/sync_and_theme.js  # 云同步范围隔离、壁纸与自适应主题测试
 ```
 
+完整测试使用 Node.js 24 和 Python 3，运行 `npm ci`、`npm test`。仓库已含构建好的词库，日常构建只需 `python3 build_single.py`。重新生成词库另需原始语料。
+
 #### Cloudflare Pages + D1 云同步部署
 
-1. 将仓库接入 Cloudflare Pages，构建输出目录设为 `dist/site`（Cloudflare 会自动部署根目录的 `functions/api/`）。
-2. 创建 D1 数据库并建表：
-   ```bash
-   npx wrangler d1 create vocab-pass-db
-   npx wrangler d1 execute vocab-pass-db --remote --file=./schema.sql
-   ```
-3. 在 Cloudflare Pages 项目 **Settings → Functions → D1 database bindings** 中，添加绑定变量名 `DB` 指向 `vocab-pass-db`。
-4. 完成后即可使用 `/api/sync`（D1 主力同步）、`/api/dav`（坚果云可选冷备份反代）与 `/api/bing`（必应每日壁纸）。
+参阅[逐步指南](docs/cloud-sync.md)。升级现有服务前先备份并使用 Wrangler 应用 `migrations/`。Pages 使用 `dist/site`、`functions/api` 和原有的 D1 绑定 `DB`。新记录默认要求 Turnstile 和按来源限流。独立的 `cleanup-worker/` 绑定同一数据库，默认只统计。请先核实配置和统计结果，再决定是否启用真实回收。

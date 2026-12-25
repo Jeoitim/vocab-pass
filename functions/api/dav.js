@@ -1,3 +1,4 @@
+import { readBytes } from '../../lib/body.mjs';
 // Cloudflare Pages Function: 坚果云 WebDAV 同源反代（仅作可选手动备份/恢复通道）
 // 无状态，不记录任何账号与密码；默认仅允许转发到坚果云域名防滥用。
 
@@ -21,7 +22,7 @@ function validateTarget(rawUrl) {
   } catch (e) {
     return null;
   }
-  if (u.protocol !== 'https:') return null;
+  if (u.protocol !== 'https:' || u.port || u.username || u.password || u.pathname.split('/').length > 12) return null;
   if (!ALLOWED_HOSTS.has(u.hostname.toLowerCase())) return null;
   return u;
 }
@@ -35,7 +36,7 @@ async function ensureParentDirs(targetUrl, auth) {
     cur += '/' + parts[i];
     try {
       await fetch(cur + '/', {
-        method: 'MKCOL',
+        method: 'MKCOL', redirect: 'manual',
         headers: auth ? { Authorization: auth } : {},
       });
     } catch (e) {
@@ -73,15 +74,15 @@ export async function onRequest(context) {
 
   let bodyBuf = null;
   if (request.method === 'PUT') {
-    bodyBuf = await request.arrayBuffer();
-    if (bodyBuf.byteLength > MAX_BODY_BYTES) {
+    bodyBuf = await readBytes(request, MAX_BODY_BYTES);
+    if (!bodyBuf) {
       return new Response('Backup file too large', { status: 413, headers: cors });
     }
   }
 
   try {
     let resp = await fetch(target.toString(), {
-      method: request.method,
+      method: request.method, redirect: 'manual',
       headers: fwdHeaders,
       body: bodyBuf,
     });
@@ -90,7 +91,7 @@ export async function onRequest(context) {
     if (request.method === 'PUT' && resp.status === 409) {
       await ensureParentDirs(target, auth);
       resp = await fetch(target.toString(), {
-        method: 'PUT',
+        method: 'PUT', redirect: 'manual',
         headers: fwdHeaders,
         body: bodyBuf,
       });
@@ -106,7 +107,7 @@ export async function onRequest(context) {
       headers: outHeaders,
     });
   } catch (err) {
-    return new Response('WebDAV proxy error: ' + (err && err.message ? err.message : 'network error'), {
+    return new Response('WebDAV proxy error', {
       status: 502,
       headers: Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, cors),
     });

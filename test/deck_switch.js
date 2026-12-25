@@ -38,7 +38,7 @@ w.eval(fs.readFileSync('www/app.js','utf8'));
   await new Promise(r=>setTimeout(r,600));
   const $=s=>w.document.querySelector(s);
   t($('#deck-name').textContent==='考研英语','初始词库为考研');
-  t($('#home-total').textContent.includes('12818'),'考研 12818 词');
+  t($('#home-total').textContent.includes('5490') && w.KV_WORDS.length===12818,'考研 5490 大纲词，全部 12818 词');
 
   // 打开选择器
   $('#deck-pill').click();
@@ -53,7 +53,7 @@ w.eval(fs.readFileSync('www/app.js','utf8'));
   cet4.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
   await new Promise(r=>setTimeout(r,500));
   t($('#deck-name').textContent==='四级','切换到四级');
-  t(/1131|11312/.test($('#home-total').textContent),'四级词数更新: '+$('#home-total').textContent);
+  t($('#home-total').textContent.includes('5354') && w.KV_DECK_WORDS.length===11312,'四级词数更新: '+$('#home-total').textContent);
 
   // 过词验证
   $('#btn-start').click();

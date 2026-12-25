@@ -17,3 +17,10 @@ build/
 .DS_Store
 Thumbs.db
 *.swp
+
+.wrangler/
+.dev.vars*
+.env*
+wrangler.toml
+!cleanup-worker/wrangler.toml
+cleanup-worker/wrangler.local.toml

@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "python3 build_single.py && node --test test/cloud.mjs && node test/painless_fsrs.js && node test/sync_and_theme.js && node test/run2.js && node test/deck_switch.js && node test/exam_tags.js && node test/single.js && node test/file_sync.js && node test/perf.js"
   },
   "keywords": [],
   "author": "",

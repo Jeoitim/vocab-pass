@@ -1,0 +1,20 @@
+name = "vocab-pass-cleanup"
+main = "index.js"
+compatibility_date = "2025-01-01"
+workers_dev = false
+preview_urls = false
+
+[triggers]
+crons = ["17 3 * * *"]
+
+[vars]
+SYNC_RETENTION_DAYS = "365"
+ACCESS_TOUCH_INTERVAL_HOURS = "24"
+CLEANUP_BATCH_SIZE = "100"
+CLEANUP_MAX_BATCHES = "3"
+CLEANUP_DRY_RUN = "true"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vocab-pass-db"
+database_id = "YOUR_EXISTING_D1_DATABASE_ID"

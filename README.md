@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>既要无痛，也要完全掌控</b><br>
-  面向考研与英语考试的轻量过词工具：左右滑动流畅过词、自动三态归类与复习调度、逐义项精讲与熟词生义提示、多端无缝同步。
+  面向英语考试（考研 / 四六级 / 雅思 / 托福 / GRE）与日语 JLPT N5–N1 参考词库的轻量过词工具：左右滑动流畅过词、英日学习进度完全隔离、自动三态归类与复习调度、多端无缝同步。
 </p>
 
 <p align="center">
@@ -17,7 +17,13 @@
 
 ## 启发与产品理念
 
-日语 N5–N1 词库尚在规划中。[英语与日语词库实现路线图](docs/japanese-roadmap.md) 说明语言标签、学习进度隔离、旧数据迁移、发音来源和分阶段验收。
+已完成英语六大词库与日语 **JLPT N5–N1 参考词库（共 7,808 词）** 的完整支持，详见：
+- [多语言架构说明](docs/multilingual-architecture.md)
+- [日语词库数据来源与构建规范](docs/japanese-data-sources.md)
+- [日语全量数据质量审计报告](docs/reports/ja_full_audit_report.md)
+- [开发进度记录](docs/japanese-development-progress.md)
+- [第三方数据许可与署名](THIRD_PARTY_LICENSES.md)
+- [路线图文档](docs/japanese-roadmap.md)
 
 ### 启发来源
 
@@ -121,14 +127,34 @@ build_single.py      打包单文件版 + 部署目录
 test/                jsdom 功能测试、无痛模式 FSRS 测试与同步主题测试
 ```
 
+### 日语 JLPT N5–N1 参考词库（官方不公布分级词表）
+
+| 词库 | 参考词条 | 唯一 ID | 读音 / 简体释义 / 双语例句 / 来源许可 | 真人词音 / 例句音 |
+|---|---:|---:|---:|---:|
+| JLPT N5 | 674 | 674 | 100.0% | 27 / 2 |
+| JLPT N4 | 630 | 630 | 100.0% | 18 / 0 |
+| JLPT N3 | 1,658 | 1,658 | 100.0% | 10 / 0 |
+| JLPT N2 | 1,776 | 1,776 | 100.0% | 1 / 0 |
+| JLPT N1 | 3,070 | 3,070 | 100.0% | 5 / 3 |
+| **合计** | **7,808** | **7,808** | **100.0%（0 跨级重复）** | **61 / 5** |
+
+英日学习进度严格按 `(lang, itemId)` 隔离，支持独立本地存储、`/api/sync-v3/{lang}` + `progress_v3` 分区同步（`b16` 32 位定长编码：全量英语 420.2 KiB，全量日语 162.7 KiB，均 < 512 KiB）、分语言备份恢复（`vocabpass-en-v3.json` / `vocabpass-ja-v3.json`）及多语言发音回退（`www/audio.js`）。
+
 ### 构建、测试与部署
 
 ```bash
-python3 build_data3.py       # 生成 www/data.js 与 www/decks/*.js
-python3 build_single.py      # 生成 dist/VocabPass.html 与 dist/site/
-node test/painless_fsrs.js   # 无痛模式、FSRS 调度、滑动手势与零术语 UI 测试
-node test/run2.js            # 词库与手动过词功能测试
-node test/sync_and_theme.js  # 云同步范围隔离、壁纸与自适应主题测试
+python3 build_data3.py       # 英语词库构建（需 data/raw/ecdict.csv）
+python scripts/fetch_jp_sources.py
+python scripts/fetch_jp_wikimedia_audio.py --max-pages 10
+python -m scripts.jp_pipeline.build_decks --levels all
+python build_single.py       # 生成 dist/VocabPass.html (24.86 MiB) 与 dist/site/
+node test/ja_n5_n4_quality.js
+node test/multilingual_e2e_regression.js
+node test/perf_benchmark.js
+node test/painless_fsrs.js
+node test/run2.js
+node test/sync_and_theme.js
+node test/sync_v3_d1_integration.mjs
 ```
 
 #### Cloudflare Pages + D1 云同步部署

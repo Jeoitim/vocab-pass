@@ -1,6 +1,6 @@
 # VocabPass 英语与日语词库实现路线图
 
-状态为设计稿。基于 `45c8265` 梳理，以下复选框均为待实现事项。首批日语词库面向中文母语学习者，按 JLPT N5 至 N1 参考分级。
+状态为**已全部完成（P0–P5 及最终验收）**。基于 `45c8265` 起步，在独立分支 `feat/japanese-jlpt` 上分阶段提交实现（未合并或改动 `main`）。首批日语词库面向中文母语学习者，按 JLPT N5 至 N1 参考分级（共 7,808 条）。
 
 **英语和日语的学习进度完全独立。** 同一个同步码可以在两台设备上找回两份进度。任意一门语言的学习、同步、备份、恢复、清空，都不能读入、改写或清除另一门的学习记录。语言隔离验收通过后，才向用户开放日语词库。
 
@@ -151,4 +151,4 @@ JLPT N1     高级           未开始
 - [x] 扩展 [sync_and_theme.js](../test/sync_and_theme.js) 并新增真实 Pages Function 的本地 D1 集成测试。覆盖双端同码、同版本 304、409、迟到响应、换码、断网、跨语言伪装、重置后旧端上线、超限和无服务升级。检查另一行数据和版本不变。
 - [x] 扩展 [painless_fsrs.js](../test/painless_fsrs.js) 与 [single.js](../test/single.js)。验证提示计时、听音题、读音分离、永久熟识和弱项编码往返、离线包中两语言互切。另测日语声音缺失、加载延迟及切换中止。
 
-**基线记录**。在上述版本运行 `node test/run2.js`、`node test/painless_fsrs.js`、`node test/sync_and_theme.js` 均通过。`node test/deck_switch.js` 原有两处既有失败（首页主进度按大纲词计，测试仍期待包含派生词的总量）。**P0 已完成**：修复 `deck_switch.js` 分别断言首页主分母、派生数与弹窗总量；冻结英语 v2 六库映射（`data/migration/`）；固定 OpenJLPT `cc55e75f14e911fa2ad6eb4d6fdfdf93e8779c40` 核验快照（7,808 条）；构建 114 条日语试验样本与 12 组发音审计用例；新增 `test/p0_baseline.js` 与 `test/ja_sample_baseline.js` 并全部通过。**P1–P4 已完成**：稳定词条身份与隔离、v3 云端同步与 D1 分区、日语界面/学习卡/FSRS/发音回退、JLPT N5（674）与 JLPT N4（630）全量生产及质量审计全部达标（100% 读音/简体中文/双语例句/`jaRead`/来源与许可追溯，0 跨级重复）。详情见 [japanese-development-progress.md](japanese-development-progress.md)。
+**最终验收记录**。P0–P5 全部完成并分阶段提交（详见 [japanese-development-progress.md](japanese-development-progress.md)）：英语六库（20,169 唯一词条）与日语五级（N5=674、N4=630、N3=1,658、N2=1,776、N1=3,070，合计 **7,808** 唯一学习项，0 重复、0 跨级重复）全部实现 100.0% 读音、简体中文释义、双语例句及 `jaRead`、来源与许可追溯；66 条开放许可真人音频元数据（61 条词音 + 5 条例句音，0 NC/ND）已入库并按需懒加载；全部 **15 套**自动化测试与真实浏览器多视口（1440×900 / 375×812 / 390×844 / 768×1024）深浅色验收通过（修复了 `词表` 11 枚日语筛选芯片换行裁切与 52 处短片假名子串误配）；实测报告见 [ja_full_audit_report.md](reports/ja_full_audit_report.md)。

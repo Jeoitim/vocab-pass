@@ -30,6 +30,8 @@
 | `data/json/vocab/n1.json` | 3,070 | 3,233,496 | `352f462f51dcb808` |
 | **合计** | **7,808** | **9,002,896** | — |
 
+此外，`scripts/fetch_jp_sources.py` 已缓存 OpenJLPT `kanji/n5..n1.json`、Tatoeba 日中直连与 2 跳（`jpn-eng_links.tsv.bz2`、`eng-cmn_links.tsv.bz2`）及录音元数据、Kaikki 中文 Wiktionary 简繁双库；`scripts/fetch_jp_wikimedia_audio.py` 核验收录 Wikimedia Commons（Tofugu / WaniKani，CC BY-SA 4.0）真人词音并写入 `data/ja/wikimedia_audio_verified.json`。完整 7,808 词实测审计见 [ja_full_audit_report.md](reports/ja_full_audit_report.md)。
+
 覆盖率实测：`withJmdictId = 7,797 / 7,808 (99.86%)`，`withExamples = 7,275 / 7,808 (93.17%)`。完整校验值保存在本机 `data/raw/ja/source_manifest.json`。
 
 ---

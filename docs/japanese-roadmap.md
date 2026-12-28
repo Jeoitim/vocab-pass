@@ -148,7 +148,7 @@ JLPT N1     高级           未开始
 - [ ] 在 [deck_switch.js](../test/deck_switch.js) 增加标签预览、取消、加载失败、连点和重开。英语标签仍为六库，日语不显示英语专用筛选。切换后会话、首页、列表、详情、导出和 Stella 使用同一语言。
 - [x] 新增 `test/language_isolation.js`。让英语与日语同时存在编号 0、42 和相同词面。分别执行标记、归档、校准、撤销、清空、恢复。每次断言另一分区的记录、待同步内容和版本均未改变。
 - [x] 新增 `test/migration.js`。覆盖仅 localStorage、仅 IDB、较新副本、旧云端、旧备份、混合下标、损坏输入、重复执行、写入中断和已存在新版进度。迁移结束后无记录被静默丢弃。
-- [ ] 扩展 [sync_and_theme.js](../test/sync_and_theme.js) 并新增真实 Pages Function 的本地 D1 集成测试。覆盖双端同码、同版本 304、409、迟到响应、换码、断网、跨语言伪装、重置后旧端上线、超限和无服务升级。检查另一行数据和版本不变。
+- [x] 扩展 [sync_and_theme.js](../test/sync_and_theme.js) 并新增真实 Pages Function 的本地 D1 集成测试。覆盖双端同码、同版本 304、409、迟到响应、换码、断网、跨语言伪装、重置后旧端上线、超限和无服务升级。检查另一行数据和版本不变。
 - [ ] 扩展 [painless_fsrs.js](../test/painless_fsrs.js) 与 [single.js](../test/single.js)。验证提示计时、听音题、读音分离、永久熟识和弱项编码往返、离线包中两语言互切。另测日语声音缺失、加载延迟及切换中止。
 
 **基线记录**。在上述版本运行 `node test/run2.js`、`node test/painless_fsrs.js`、`node test/sync_and_theme.js` 均通过。`node test/deck_switch.js` 原有两处既有失败（首页主进度按大纲词计，测试仍期待包含派生词的总量）。**P0 已完成**：修复 `deck_switch.js` 分别断言首页主分母、派生数与弹窗总量；冻结英语 v2 六库映射（`data/migration/`）；固定 OpenJLPT `cc55e75f14e911fa2ad6eb4d6fdfdf93e8779c40` 核验快照（7,808 条）；构建 114 条日语试验样本与 12 组发音审计用例；新增 `test/p0_baseline.js` 与 `test/ja_sample_baseline.js` 并全部通过。详情见 [japanese-development-progress.md](japanese-development-progress.md)。

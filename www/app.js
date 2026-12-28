@@ -1638,11 +1638,12 @@
     const d = fsrsRound2(1.5 + (+val / 100) * 7.0);
     const reps = Math.max((prev && prev.reps) || 0, newMark === 1 ? 2 : 1);
     const due = dueDays === 0 ? (now + 10 * 60000) : (now + dueDays * DAY_MS);
-    S.fsrs[curveIdx] = {
+    langStates[activeLang].fsrs[curveIdx] = {
       s, d, due, last: now, reps,
       lapses: (prev && prev.lapses) || (newMark === 3 ? 1 : 0),
       st: newMark === 3 ? 3 : 2,
-      mute: 0
+      mute: 0,
+      calibrated: 1
     };
     setMark(curveIdx, newMark);
     // 同步当前卡片顶部状态徽标
@@ -2370,7 +2371,7 @@
       if (curView === 'home') renderHome();
       else if (curView === 'list') renderList(true);
     }
-    if (typeof syncMarkFullDirty === 'function') syncMarkFullDirty(lang);
+    if (typeof syncMarkFullDirty === 'function') syncMarkFullDirty(lang, true);
     return true;
   }
 
@@ -2989,16 +2990,19 @@
     return true;
   }
 
-  /* ---------------- 主力多端云同步（Cloudflare D1，按语言独立元数据） ---------------- */
+  /* ---------------- 主力多端云同步 v3（Cloudflare D1，按 (endpoint, key, lang) 独立分区） ---------------- */
   const SYNC_CFG_KEY = 'kv.sync.cfg.v1';
+  const SYNC_MAX_BYTES = 512 * 1024;
   const SYNC_PUSH_DEBOUNCE = 20000;   // 静默 20s 后合并推送，极度省流
   const SYNC_PULL_COOLDOWN = 60000;   // 前台切换拉取冷却 60s
+  const textEncoderV3 = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+  const utf8Bytes = str => textEncoderV3 ? textEncoderV3.encode(str).byteLength : unescape(encodeURIComponent(str)).length;
 
-  let syncPushTimer = null;
-  let syncBusy = false;
-  let syncBackoffUntil = 0;
-  let syncBackoffMs = 60000;
-  let syncLastPullAt = 0;
+  const syncPushTimers = { en: null, ja: null };
+  const syncBusyByLang = { en: false, ja: false };
+  const syncBackoffUntilByLang = { en: 0, ja: 0 };
+  const syncBackoffMsByLang = { en: 60000, ja: 60000 };
+  const syncLastPullByLang = { en: 0, ja: 0 };
 
   function loadSyncCfg() {
     try { return JSON.parse(localStorage.getItem(SYNC_CFG_KEY) || '{}'); } catch (e) { return {}; }
@@ -3006,26 +3010,51 @@
   function saveSyncCfg(cfg) {
     try { localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(cfg)); } catch (e) { }
   }
-  function loadSyncMetaFor(lang) {
+  function defaultSyncMeta() {
+    return {
+      ver: 0,
+      lastSyncAt: 0,
+      dirty: false,
+      fullReplace: false,
+      pendingReset: false,
+      resetConflict: false,
+      resetGen: 0,
+      pendingMarks: {},
+      upgradeRequired: false
+    };
+  }
+  function syncTargetKey(lang, cfgOverride) {
+    const cfg = cfgOverride || loadSyncCfg();
+    const ep = (cfg.endpoint || '').trim() || (location.protocol === 'file:' ? '' : location.origin);
+    const key = (cfg.key || '').trim();
+    if (!key) return 'kv.sync.meta.v3.local.' + lang;
+    const h = sha256Fallback(`${ep}|${key}|${lang}`).slice(0, 16);
+    return `kv.sync.meta.v3.${h}.${lang}`;
+  }
+  function loadSyncMetaFor(lang, cfgOverride) {
     try {
-      const m = JSON.parse(localStorage.getItem(syncMetaKeyFor(lang)) || '{}');
-      return {
-        ver: m.ver || 0,
-        lastSyncAt: m.lastSyncAt || 0,
-        dirty: !!m.dirty,
-        fullReplace: !!m.fullReplace,
-        resetGen: m.resetGen || 0,
-        pendingMarks: m.pendingMarks && typeof m.pendingMarks === 'object' ? m.pendingMarks : {}
-      };
-    } catch (e) {
-      return { ver: 0, lastSyncAt: 0, dirty: false, fullReplace: false, resetGen: 0, pendingMarks: {} };
-    }
+      const targetKey = syncTargetKey(lang, cfgOverride);
+      const raw = localStorage.getItem(targetKey);
+      if (raw) {
+        const m = JSON.parse(raw);
+        return Object.assign(defaultSyncMeta(), m, {
+          pendingMarks: m.pendingMarks && typeof m.pendingMarks === 'object' ? m.pendingMarks : {}
+        });
+      }
+    } catch (e) { }
+    return defaultSyncMeta();
   }
   const langSyncMetas = { en: loadSyncMetaFor('en'), ja: loadSyncMetaFor('ja') };
   let syncMeta = langSyncMetas[activeLang];
-  function saveSyncMetaFor(lang) {
+  function refreshSyncMetasForCurrentCfg() {
+    langSyncMetas.en = loadSyncMetaFor('en');
+    langSyncMetas.ja = loadSyncMetaFor('ja');
+    syncMeta = langSyncMetas[activeLang];
+  }
+  function saveSyncMetaFor(lang, metaOverride, cfgOverride) {
     const target = lang || activeLang;
-    try { localStorage.setItem(syncMetaKeyFor(target), JSON.stringify(langSyncMetas[target])); } catch (e) { }
+    const meta = metaOverride || langSyncMetas[target];
+    try { localStorage.setItem(syncTargetKey(target, cfgOverride), JSON.stringify(meta)); } catch (e) { }
   }
   function saveSyncMeta() { saveSyncMetaFor(activeLang); }
 
@@ -3230,51 +3259,180 @@
     return out;
   }
 
-  // 仅同步词库与过词范围偏好；外观、背景、深浅主题等设备相关设置不同步
-  const SYNC_SETTING_KEYS = ['deck', 'pmode', 'painlessDeriv', 'kind', 'round', 'limit', 'order', 'skipKnown'];
-  function pickSyncSettings(src) {
+  // FSRS v3 定长 16 字节二进制编码（ff: "b16"）
+  // 布局：[0..3] uint32 itemId | [4..5] uint16 s*10 | [6] uint8 d*10 |
+  //       [7..10] uint32 lastMin(分钟, 自 2025-01-01) | [11..12] uint16 dueDeltaHr(0=10m, 65535=永久) |
+  //       [13] uint8 reps(0..255) | [14] uint8 ((lapses&63)<<2 | st&3) |
+  //       [15] uint8 flags(1:mute, 2:calibrated, 4:weakReading, 8:weakMeaning, 16:weakUsage)
+  const FSRS_V3_REC_BYTES = 16;
+
+  function encodeFsrsBinaryV3(fsrs) {
+    if (!fsrs || typeof fsrs !== 'object') return '';
+    const entries = [];
+    for (const k in fsrs) {
+      if (!/^\d+$/.test(k)) continue;
+      const idx = Number(k);
+      const c = fsrs[k];
+      if (!c || !Number.isSafeInteger(idx) || idx < 0 || idx > 0xffffffff) continue;
+      if (!c.reps && !c.mute && !c.calibrated && !c.weakReading && !c.weakMeaning && !c.weakUsage) continue;
+      entries.push([idx, c]);
+    }
+    if (!entries.length) return '';
+    const buf = new Uint8Array(entries.length * FSRS_V3_REC_BYTES);
+    const dv = new DataView(buf.buffer);
+    for (let j = 0; j < entries.length; j++) {
+      const [idx, c] = entries[j];
+      const off = j * FSRS_V3_REC_BYTES;
+      const s10 = fsrsClamp(Math.round((c.s || 0.4) * 10), 1, 65535);
+      const d10 = fsrsClamp(Math.round((c.d || 5) * 10), 10, 100);
+      const lastMs = c.last || Date.now();
+      const lastMin = fsrsClamp(Math.round((lastMs - FSRS_EPOCH_MS) / 60000), 0, 0xffffffff);
+      const deltaMs = Math.max(0, (c.due || lastMs) - lastMs);
+      const isMute = !!c.mute;
+      const dueDeltaHr = isMute ? 65535 : (deltaMs <= 30 * 60000 ? 0 : fsrsClamp(Math.round(deltaMs / 3600000), 1, 65534));
+      const reps8 = fsrsClamp(c.reps | 0, 0, 255);
+      const lapses6 = fsrsClamp(c.lapses | 0, 0, 63);
+      const st2 = (c.st | 0) & 3;
+      let flags = 0;
+      if (isMute) flags |= 1;
+      if (c.calibrated) flags |= 2;
+      if (c.weakReading) flags |= 4;
+      if (c.weakMeaning) flags |= 8;
+      if (c.weakUsage) flags |= 16;
+      dv.setUint32(off, idx >>> 0, false);
+      dv.setUint16(off + 4, s10, false);
+      dv.setUint8(off + 6, d10);
+      dv.setUint32(off + 7, lastMin >>> 0, false);
+      dv.setUint16(off + 11, dueDeltaHr, false);
+      dv.setUint8(off + 13, reps8);
+      dv.setUint8(off + 14, (lapses6 << 2) | st2);
+      dv.setUint8(off + 15, flags);
+    }
+    let bin = '';
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+    return btoa(bin);
+  }
+
+  function decodeFsrsBinaryV3(b64) {
     const out = {};
-    if (!src || typeof src !== 'object') return out;
-    for (const k of SYNC_SETTING_KEYS) {
-      if (src[k] !== undefined) out[k] = src[k];
+    if (!b64 || typeof b64 !== 'string') return out;
+    const bin = atob(b64);
+    const count = Math.floor(bin.length / FSRS_V3_REC_BYTES);
+    const buf = new Uint8Array(count * FSRS_V3_REC_BYTES);
+    for (let i = 0; i < buf.length; i++) buf[i] = bin.charCodeAt(i);
+    const dv = new DataView(buf.buffer);
+    for (let j = 0; j < count; j++) {
+      const off = j * FSRS_V3_REC_BYTES;
+      const idx = dv.getUint32(off, false);
+      const s = dv.getUint16(off + 4, false) / 10;
+      const d = dv.getUint8(off + 6) / 10;
+      const lastMin = dv.getUint32(off + 7, false);
+      const dueDeltaHr = dv.getUint16(off + 11, false);
+      const reps = dv.getUint8(off + 13);
+      const lsByte = dv.getUint8(off + 14);
+      const flags = dv.getUint8(off + 15);
+      const lapses = (lsByte >> 2) & 63;
+      const st = lsByte & 3;
+      const mute = (flags & 1) ? 1 : 0;
+      const last = FSRS_EPOCH_MS + lastMin * 60000;
+      const due = (mute || dueDeltaHr === 65535)
+        ? (last + 3650 * DAY_MS)
+        : (last + (dueDeltaHr === 0 ? 10 * 60000 : dueDeltaHr * 3600000));
+      const rec = { s, d, due, last, reps, lapses, st };
+      if (mute) rec.mute = 1;
+      if (flags & 2) rec.calibrated = 1;
+      if (flags & 4) rec.weakReading = 1;
+      if (flags & 8) rec.weakMeaning = 1;
+      if (flags & 16) rec.weakUsage = 1;
+      out[idx] = rec;
     }
     return out;
   }
 
-  function packSyncPayload() {
-    const enc = encodeMarksCompact(S.marks);
-    const fBin = encodeFsrsBinary(S.fsrs);
+  // 仅同步词库与过词范围偏好；外观、背景、深浅主题等设备相关设置不同步
+  const SYNC_SETTING_KEYS = ['deck', 'scope', 'pmode', 'painlessDeriv', 'kind', 'round', 'limit', 'order', 'skipKnown'];
+  function pickSyncSettings(src, expectedLang) {
+    const out = {};
+    if (!src || typeof src !== 'object') return out;
+    for (const k of SYNC_SETTING_KEYS) {
+      if (src[k] === undefined) continue;
+      if (k === 'deck' && expectedLang) {
+        const dk = deckOf(src[k]);
+        if (!dk || (dk.lang || 'en') !== expectedLang) continue;
+      }
+      out[k] = src[k];
+    }
+    return out;
+  }
+
+  function packSyncPayloadV3(lang) {
+    const targetLang = lang || activeLang;
+    const st = langStates[targetLang];
+    if (!st) throw new Error('未知语言');
+    const enc = encodeMarksCompact(st.marks);
+    const fBin = encodeFsrsBinaryV3(st.fsrs);
     const payload = {
       v: SCHEMA,
+      lang: targetLang,
+      registryVersion: st.registryVersion || REGISTRY_VERSION,
+      resetGen: st.resetGen || 0,
       mf: enc.mf,
       n: enc.n,
       m: enc.m,
-      settings: pickSyncSettings(S.settings),
-      updated: S.updated || Date.now()
+      settings: pickSyncSettings(st.settings, targetLang),
+      updated: st.updated || Date.now()
     };
-    if (fBin) { payload.ff = 'b10'; payload.f = fBin; }
-    return JSON.stringify(payload);
+    if (fBin) { payload.ff = 'b16'; payload.f = fBin; }
+    const raw = JSON.stringify(payload);
+    if (utf8Bytes(raw) > SYNC_MAX_BYTES) {
+      const err = new Error('当前语言同步数据超过 512 KB 上限，已保留本机进度且未截断');
+      err.code = 'OVERSIZE';
+      throw err;
+    }
+    return raw;
   }
 
-  function unpackSyncPayload(raw) {
+  function unpackSyncPayloadV3(raw, expectedLang) {
     const o = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!o || typeof o !== 'object') return null;
-    const fsrs = (o.ff === 'b10' && typeof o.f === 'string')
-      ? decodeFsrsBinary(o.f)
-      : decodeFsrsCompact(o.f || o.fsrs);
+    if (!o || typeof o !== 'object') throw new Error('云端数据格式无效');
+    if (o.v !== 3) throw new Error('云端数据版本不匹配');
+    if (expectedLang && o.lang !== expectedLang) {
+      throw new Error(`云端数据语言不匹配：期望 ${expectedLang}，实际 ${o.lang}`);
+    }
+    if (o.settings && o.settings.deck) {
+      const dk = deckOf(o.settings.deck);
+      if (dk && expectedLang && (dk.lang || 'en') !== expectedLang) {
+        throw new Error('云端词库不属于当前语言');
+      }
+    }
+    const fsrs = (o.ff === 'b16' && typeof o.f === 'string')
+      ? decodeFsrsBinaryV3(o.f)
+      : (o.ff === 'b10' && typeof o.f === 'string' ? decodeFsrsBinary(o.f) : decodeFsrsCompact(o.f || o.fsrs));
     return {
+      lang: o.lang,
+      registryVersion: o.registryVersion || REGISTRY_VERSION,
+      resetGen: Number.isInteger(o.resetGen) ? o.resetGen : 0,
       marks: decodeMarksCompact(o),
       fsrs,
-      settings: pickSyncSettings(o.settings || {}),
+      settings: pickSyncSettings(o.settings || {}, expectedLang || o.lang),
       updated: o.updated || 0
     };
   }
 
-  function syncEndpoint(cfg) {
-    const ep = (cfg.endpoint || '').trim();
-    if (ep) return ep;
+  // 显式构建 v3 分语言同步地址，绝不把日语或 v3 回退到旧 /api/sync
+  function syncEndpointV3(cfg, lang) {
+    const targetLang = lang || activeLang;
+    if (!ALLOWED_LANGS.has(targetLang)) return '';
+    const ep = ((cfg && cfg.endpoint) || '').trim();
+    if (ep) {
+      const clean = ep.replace(/\/+$/, '');
+      if (/\/api\/sync-v3\/(en|ja)$/i.test(clean)) return clean.replace(/\/(en|ja)$/i, '/' + targetLang);
+      if (/\/api\/sync-v3$/i.test(clean)) return clean + '/' + targetLang;
+      if (/\/api\/sync$/i.test(clean)) return clean.replace(/\/api\/sync$/i, '/api/sync-v3/' + targetLang);
+      return clean + '/api/sync-v3/' + targetLang;
+    }
     if (location.protocol === 'file:') return '';
-    return '/api/sync';
+    return '/api/sync-v3/' + targetLang;
   }
 
   function setSyncPill(state, text) {
@@ -3295,22 +3453,30 @@
   function syncPaint() {
     const cfg = loadSyncCfg();
     const stEl = $('#sync-state');
-    const pendingCount = Object.keys(syncMeta.pendingMarks).length;
+    const lang = activeLang;
+    const meta = langSyncMetas[lang] || defaultSyncMeta();
+    syncMeta = meta;
+    const pendingCount = Object.keys(meta.pendingMarks || {}).length;
     if (!cfg.key) {
       if (stEl) stEl.textContent = '未开启';
       setSyncPill('off', '未同步');
-    } else if (syncBusy) {
+    } else if (syncBusyByLang[lang]) {
       if (stEl) stEl.textContent = '同步中…';
       setSyncPill('syncing', '同步中');
-    } else if (syncBackoffUntil) {
-      // 请求失败后保留错误提示，下一次成功会清除退避状态。
+    } else if (meta.resetConflict) {
+      if (stEl) stEl.textContent = '需确认云端清空';
+      setSyncPill('err', '需确认云端清空');
+    } else if (meta.upgradeRequired) {
+      if (stEl) stEl.textContent = '需升级同步服务';
+      setSyncPill('err', '需升级同步服务');
+    } else if (syncBackoffUntilByLang[lang]) {
       if (stEl) stEl.textContent = '同步失败';
       setSyncPill('err', '同步失败');
-    } else if (syncMeta.dirty || pendingCount > 0) {
+    } else if (meta.dirty || pendingCount > 0) {
       if (stEl) stEl.textContent = `待同步 (${pendingCount} 项变更)`;
       setSyncPill('dirty', '待同步');
     } else {
-      const t = syncMeta.lastSyncAt ? new Date(syncMeta.lastSyncAt).toLocaleTimeString() : '已连接';
+      const t = meta.lastSyncAt ? new Date(meta.lastSyncAt).toLocaleTimeString() : '已连接';
       if (stEl) stEl.textContent = `已同步 · ${t}`;
       setSyncPill('ok', '已同步');
     }
@@ -3324,7 +3490,7 @@
     meta.dirty = true;
     saveSyncMetaFor(lang);
     if (lang === activeLang) syncPaint();
-    syncSchedulePush(false);
+    syncSchedulePush(false, lang);
   }
   function syncSettingsChanged(targetLang) {
     const lang = targetLang || activeLang;
@@ -3333,44 +3499,57 @@
     meta.dirty = true;
     saveSyncMetaFor(lang);
     if (lang === activeLang) syncPaint();
-    syncSchedulePush(false);
+    syncSchedulePush(false, lang);
   }
-  function syncMarkFullDirty(targetLang) {
+  function syncMarkFullDirty(targetLang, isReset) {
     const lang = targetLang || activeLang;
     const meta = langSyncMetas[lang];
     if (!meta) return;
     meta.fullReplace = true;
+    if (isReset) {
+      meta.pendingReset = true;
+      meta.resetConflict = false;
+      meta.resetGen = langStates[lang].resetGen || meta.resetGen || 0;
+    }
     meta.pendingMarks = {};
     meta.dirty = true;
     saveSyncMetaFor(lang);
     if (lang === activeLang) syncPaint();
-    syncSchedulePush(true);
+    syncSchedulePush(true, lang);
   }
 
-  function syncSchedulePush(soon) {
+  function syncSchedulePush(soon, targetLang) {
+    const lang = targetLang || activeLang;
     const cfg = loadSyncCfg();
-    if (!cfg.key || !syncEndpoint(cfg)) return;
-    if (syncPushTimer) clearTimeout(syncPushTimer);
-    syncPushTimer = setTimeout(() => {
-      syncPushTimer = null;
-      syncNow({ silent: true, pushOnly: true });
+    if (!cfg.key || !syncEndpointV3(cfg, lang)) return;
+    if (syncPushTimers[lang]) clearTimeout(syncPushTimers[lang]);
+    syncPushTimers[lang] = setTimeout(() => {
+      syncPushTimers[lang] = null;
+      syncNow({ lang, silent: true, pushOnly: true });
     }, soon ? 1200 : SYNC_PUSH_DEBOUNCE);
   }
 
-  function mergeRemoteIntoLocal(remote, targetLang) {
-    if (!remote) return;
+  function mergeRemoteIntoLocal(remote, targetLang, targetMeta) {
+    if (!remote) return true;
     const lang = targetLang || activeLang;
     const st = langStates[lang];
-    const meta = langSyncMetas[lang];
-    if (!st || !meta) return;
-    const base = meta.fullReplace ? st.marks : Object.assign({}, remote.marks);
+    const meta = targetMeta || langSyncMetas[lang];
+    if (!st || !meta) return false;
+    if (remote.lang && remote.lang !== lang) return false;
+
+    // 重置代次检测：远端已清空（resetGen 更高）时停止自动合并，避免复活旧数据
+    if ((remote.resetGen || 0) > (st.resetGen || 0)) {
+      meta.resetConflict = true;
+      saveSyncMetaFor(lang, meta);
+      return false;
+    }
+
+    const base = meta.fullReplace ? cloneObj(st.marks) : Object.assign({}, remote.marks);
     if (!meta.fullReplace) {
-      // 将本地尚未推送的增量标记覆盖到远端基底，实现无损多端合并
       for (const k in meta.pendingMarks) {
         const v = meta.pendingMarks[k];
         if (v === 0) delete base[k]; else base[k] = v;
       }
-      // 合并 FSRS 记录：同一词保留最近一次学习记录
       const mergedFsrs = Object.assign({}, remote.fsrs || {});
       for (const k in st.fsrs) {
         const loc = st.fsrs[k];
@@ -3378,7 +3557,6 @@
         if (!rem || (loc && (loc.last || 0) >= (rem.last || 0))) mergedFsrs[k] = loc;
       }
       st.fsrs = mergedFsrs;
-      // 如果本地没有未推送改动且远端较新，则仅合并词库与过词范围（保留本机外观与主题设置）
       if (!meta.dirty && remote.settings && (remote.updated || 0) > (st.updated || 0)) {
         for (const k of SYNC_SETTING_KEYS) {
           if (remote.settings[k] !== undefined) st.settings[k] = remote.settings[k];
@@ -3387,72 +3565,124 @@
     }
     st.marks = base;
     st.updated = Math.max(st.updated || 0, remote.updated || 0, Date.now());
-    if (lang !== activeLang) {
-      saveForLang(lang, true);
-      return;
-    }
+    saveForLang(lang, true);
+
+    // 迟到响应隔离：非当前激活语言只落盘，不触碰 UI；且绝不中断进行中的学习会话
+    if (lang !== activeLang) return true;
+    const studyActive = curView === 'study' && st.session && !st.session.done;
     const targetDeck = deckOf(st.settings.deck) && (deckOf(st.settings.deck).lang || 'en') === lang ? st.settings.deck : curDeck;
-    if (targetDeck !== curDeck) {
+    if (targetDeck !== curDeck && !studyActive) {
       applyDeck(targetDeck, { silent: true, fromSync: true });
     } else {
       buildDeckSet();
       syncDeckUI();
-      saveForLang(lang, true);
       applySettingsUI();
       if (curView === 'home') renderHome();
       else if (curView === 'list') renderList(false);
+    }
+    return true;
+  }
+
+  function acceptRemoteReset(lang) {
+    const target = lang || activeLang;
+    const meta = langSyncMetas[target];
+    if (!meta) return false;
+    meta.resetConflict = false;
+    meta.dirty = false;
+    meta.fullReplace = false;
+    meta.pendingReset = false;
+    meta.pendingMarks = {};
+    saveSyncMetaFor(target, meta);
+    return syncNow({ lang: target, silent: true, pullOnly: true }).then(() => {
+      if (target === activeLang) syncPaint();
+      return true;
+    });
+  }
+
+  function clearSentPendingMarks(meta, sentSnap) {
+    if (!sentSnap) return;
+    for (const k of Object.keys(sentSnap)) {
+      if (meta.pendingMarks[k] === sentSnap[k]) delete meta.pendingMarks[k];
     }
   }
 
   async function syncNow(opts) {
     opts = opts || {};
+    const reqLang = ALLOWED_LANGS.has(opts.lang) ? opts.lang : activeLang;
     const cfg = loadSyncCfg();
-    const ep = syncEndpoint(cfg);
+    const ep = syncEndpointV3(cfg, reqLang);
     if (!cfg.key) {
       if (!opts.silent) toast('请先输入或生成同步码');
       return false;
     }
     if (!ep) {
       const m = '当前为本地打开模式，请先在「高级：自定义同步地址」填写同步网址';
-      if ($('#sync-msg')) $('#sync-msg').textContent = m;
+      if ($('#sync-msg') && reqLang === activeLang) $('#sync-msg').textContent = m;
       if (!opts.silent) toast(m);
       return false;
     }
-    if (syncBusy) return false;
-    if (opts.silent && Date.now() < syncBackoffUntil) return false;
+    if (syncBusyByLang[reqLang]) return false;
+    if (opts.silent && Date.now() < syncBackoffUntilByLang[reqLang]) return false;
 
-    const reqLang = activeLang;
+    const reqTargetKey = syncTargetKey(reqLang, cfg);
     const reqState = langStates[reqLang];
     const reqMeta = langSyncMetas[reqLang];
-    syncBusy = true;
-    syncPaint();
+    if (reqMeta.resetConflict && !opts.pullOnly) {
+      if (!opts.silent) toast('云端已清空该语言进度，请先确认处理');
+      return false;
+    }
+
+    syncBusyByLang[reqLang] = true;
+    if (reqLang === activeLang) syncPaint();
     const msgEl = $('#sync-msg');
-    if (msgEl && !opts.silent) msgEl.textContent = '同步中…';
+    if (msgEl && !opts.silent && reqLang === activeLang) msgEl.textContent = '同步中…';
 
     try {
-      const uid = await syncKeyToUid(cfg.key, reqLang);
+      const reqUid = await syncKeyToUid(cfg.key, reqLang);
 
-      // 1. 若并非纯推送模式，先带 If-None-Match 做 304 零流量拉取检查
+      // 目标已切换（用户换码或换地址）：立即中止，避免旧队列发送到新目标
+      if (syncTargetKey(reqLang) !== reqTargetKey) return false;
+
+      // 1. 拉取检查（If-None-Match 304 零流量）
       if (!opts.pushOnly) {
-        const getHeaders = { 'X-Sync-Uid': uid };
+        const getHeaders = { 'X-Sync-Uid': reqUid };
         if (reqMeta.ver > 0) getHeaders['If-None-Match'] = `"v${reqMeta.ver}"`;
         const r = await fetch(ep, { method: 'GET', headers: getHeaders, cache: 'no-store' });
-        syncLastPullAt = Date.now();
+        syncLastPullByLang[reqLang] = Date.now();
+        if (syncTargetKey(reqLang) !== reqTargetKey) return false;
 
         if (r.status === 304) {
-          // 云端无变化，0 字节下载
+          reqMeta.upgradeRequired = false;
+        } else if (r.status === 405) {
+          reqMeta.upgradeRequired = true;
+          saveSyncMetaFor(reqLang, reqMeta, cfg);
+          throw new Error('同步服务版本过旧，请升级服务端后再同步');
         } else if (r.status === 404) {
-          // 云端尚无记录：如果本地有数据则自动初始化推送
+          let data404 = null;
+          try { data404 = await r.json(); } catch (e) { }
+          if (!data404 || typeof data404.ver !== 'number') {
+            reqMeta.upgradeRequired = true;
+            saveSyncMetaFor(reqLang, reqMeta, cfg);
+            throw new Error('同步服务未启用新版接口，已保留本机进度');
+          }
+          reqMeta.upgradeRequired = false;
           reqMeta.ver = 0;
           if (Object.keys(reqState.marks).length > 0 || !opts.pullOnly) reqMeta.dirty = true;
         } else if (r.ok) {
+          reqMeta.upgradeRequired = false;
           const data = await r.json();
-          const remote = unpackSyncPayload(data.payload);
+          const remote = unpackSyncPayloadV3(data.payload, reqLang);
+          if (remote.resetGen > (reqState.resetGen || 0)) {
+            reqMeta.ver = data.ver || 1;
+            reqMeta.resetConflict = true;
+            saveSyncMetaFor(reqLang, reqMeta, cfg);
+            throw new Error('检测到云端已清空该语言进度，已暂停自动合并');
+          }
           reqMeta.ver = data.ver || 1;
-          if (reqLang === activeLang) mergeRemoteIntoLocal(remote, reqLang);
+          mergeRemoteIntoLocal(remote, reqLang, reqMeta);
           if (!reqMeta.dirty) {
             reqMeta.lastSyncAt = Date.now();
-            saveSyncMetaFor(reqLang);
+            saveSyncMetaFor(reqLang, reqMeta, cfg);
           }
         } else if (r.status === 429 || r.status === 503) {
           throw new Error('服务暂时繁忙，请稍后再试');
@@ -3461,14 +3691,17 @@
         }
       }
 
-      // 2. 若本地有未同步改动，则乐观锁推送（遇 409 自动合并并重试一次）
-      if (reqMeta.dirty && !opts.pullOnly && reqLang === activeLang) {
+      // 2. 若有未同步改动，则使用条件乐观锁推送（保留请求途中新增的修改）
+      if (reqMeta.dirty && !opts.pullOnly && !reqMeta.resetConflict) {
         for (let attempt = 0; attempt < 2; attempt++) {
-          const payload = packSyncPayload();
+          if (syncTargetKey(reqLang) !== reqTargetKey) return false;
+          const sentPendingSnap = Object.assign({}, reqMeta.pendingMarks);
+          const sentRev = reqState.rev || 0;
+          const payload = packSyncPayloadV3(reqLang);
           const putHeaders = {
             'Content-Type': 'application/json',
-            'X-Sync-Uid': uid,
-            'If-Match': reqMeta.fullReplace ? '*' : `"v${reqMeta.ver}"`
+            'X-Sync-Uid': reqUid,
+            'If-Match': `"v${reqMeta.ver}"`
           };
           const pr = await fetch(ep, {
             method: 'PUT',
@@ -3476,22 +3709,39 @@
             body: JSON.stringify({ payload }),
             keepalive: !!opts.keepalive
           });
+          if (syncTargetKey(reqLang) !== reqTargetKey) return false;
 
           if (pr.ok) {
             const pdata = await pr.json();
             reqMeta.ver = pdata.ver || (reqMeta.ver + 1);
-            reqMeta.dirty = false;
+            reqMeta.upgradeRequired = false;
+            reqMeta.resetConflict = false;
+            reqMeta.pendingReset = false;
             reqMeta.fullReplace = false;
-            reqMeta.pendingMarks = {};
+            clearSentPendingMarks(reqMeta, sentPendingSnap);
+            const stillHasPending = Object.keys(reqMeta.pendingMarks).length > 0 || (reqState.rev || 0) > sentRev;
+            reqMeta.dirty = stillHasPending;
             reqMeta.lastSyncAt = Date.now();
-            saveSyncMetaFor(reqLang);
+            saveSyncMetaFor(reqLang, reqMeta, cfg);
             break;
+          } else if (pr.status === 405) {
+            reqMeta.upgradeRequired = true;
+            saveSyncMetaFor(reqLang, reqMeta, cfg);
+            throw new Error('同步服务版本过旧，请升级服务端后再同步');
+          } else if (pr.status === 413) {
+            throw new Error('当前语言同步数据超过 512 KB 上限，已保留本机进度');
           } else if (pr.status === 409) {
             const cdata = await pr.json();
             reqMeta.ver = cdata.ver || 0;
-            if (cdata.payload && reqLang === activeLang) {
-              const remote = unpackSyncPayload(cdata.payload);
-              mergeRemoteIntoLocal(remote, reqLang);
+            if (cdata.staleReset) {
+              reqMeta.resetConflict = true;
+              saveSyncMetaFor(reqLang, reqMeta, cfg);
+              throw new Error('云端已清空该语言进度，已阻止旧设备覆盖');
+            }
+            if (cdata.payload) {
+              const remote = unpackSyncPayloadV3(cdata.payload, reqLang);
+              const ok = mergeRemoteIntoLocal(remote, reqLang, reqMeta);
+              if (!ok) throw new Error('检测到云端重置冲突，已暂停自动合并');
             }
           } else {
             throw new Error('同步失败，请稍后重试');
@@ -3499,24 +3749,35 @@
         }
       }
 
-      // 成功后重置退避
-      syncBackoffMs = 60000;
-      syncBackoffUntil = 0;
-      if (msgEl) {
+      syncBackoffMsByLang[reqLang] = 60000;
+      syncBackoffUntilByLang[reqLang] = 0;
+      if (msgEl && reqLang === activeLang) {
         msgEl.textContent = `已同步 · ${new Date().toLocaleTimeString()}`;
       }
       if (!opts.silent) toast('同步完成');
       return true;
     } catch (e) {
-      syncBackoffUntil = Date.now() + syncBackoffMs;
-      syncBackoffMs = Math.min(syncBackoffMs * 2, 15 * 60 * 1000);
-      if (msgEl) msgEl.textContent = '同步失败：' + (e && e.message || '网络错误');
+      syncBackoffUntilByLang[reqLang] = Date.now() + syncBackoffMsByLang[reqLang];
+      syncBackoffMsByLang[reqLang] = Math.min(syncBackoffMsByLang[reqLang] * 2, 15 * 60 * 1000);
+      if (msgEl && reqLang === activeLang) msgEl.textContent = '同步失败：' + (e && e.message || '网络错误');
       if (!opts.silent) toast('同步失败：' + (e && e.message || '网络错误'));
       return false;
     } finally {
-      syncBusy = false;
-      syncPaint();
+      syncBusyByLang[reqLang] = false;
+      if (reqLang === activeLang) syncPaint();
     }
+  }
+
+  async function syncAllPending(opts) {
+    opts = opts || {};
+    const out = {};
+    for (const lang of ALLOWED_LANGS) {
+      const m = langSyncMetas[lang];
+      if (m && (m.dirty || Object.keys(m.pendingMarks || {}).length > 0)) {
+        out[lang] = await syncNow(Object.assign({}, opts, { lang, silent: true, pushOnly: !!opts.pushOnly }));
+      }
+    }
+    return out;
   }
 
   $('#sync-pill').addEventListener('click', () => {
@@ -3534,13 +3795,12 @@
     const key = ($('#sync-key').value || '').trim();
     const endpoint = ($('#sync-endpoint').value || '').trim();
     saveSyncCfg({ key, endpoint });
-    if (key !== prev.key) {
-      langSyncMetas[activeLang] = { ver: 0, lastSyncAt: 0, dirty: Object.keys(S.marks).length > 0, fullReplace: false, resetGen: S.resetGen || 0, pendingMarks: Object.assign({}, S.marks) };
-      syncMeta = langSyncMetas[activeLang];
-      saveSyncMetaFor(activeLang);
+    // 切换同步码或地址时严格切到新目标元数据，绝不把旧队列自动投递给新身份
+    if (key !== prev.key || endpoint !== prev.endpoint) {
+      refreshSyncMetasForCurrentCfg();
     }
     syncPaint();
-    if (key) await syncNow({ silent: false });
+    if (key) await syncNow({ lang: activeLang, silent: false });
     else toast('已关闭云同步');
   });
   $('#btn-sync-now').addEventListener('click', () => syncNow({ silent: false }));
@@ -3567,17 +3827,15 @@
     if (cur.key === key) { syncNow({ silent: true }); return; }
     if (confirm('检测到云同步配对码：\n' + key + '\n\n是否绑定此同步码并立即与云端合并进度？')) {
       saveSyncCfg({ key, endpoint: cur.endpoint || '' });
-      langSyncMetas[activeLang] = { ver: 0, lastSyncAt: 0, dirty: false, fullReplace: false, resetGen: S.resetGen || 0, pendingMarks: Object.assign({}, S.marks) };
-      syncMeta = langSyncMetas[activeLang];
-      saveSyncMetaFor(activeLang);
+      refreshSyncMetasForCurrentCfg();
       syncPaint();
-      syncNow({ silent: false });
+      syncNow({ lang: activeLang, silent: false });
     }
   }
 
-  /* ---------------- 坚果云 WebDAV 备份（可选 · 仅手动冷备份） ---------------- */
+  /* ---------------- 坚果云 WebDAV 备份（可选 · 按语言独立文件） ---------------- */
   const DAV_KEY = 'kv.webdav';
-  const DAV_FILE = 'kaoyan-vocab-progress.json';
+  const davFileForLang = lang => `vocabpass-${ALLOWED_LANGS.has(lang) ? lang : 'en'}-v3.json`;
 
   function davCfg() {
     try { return JSON.parse(localStorage.getItem(DAV_KEY) || '{}'); } catch (e) { return {}; }
@@ -3601,29 +3859,34 @@
     catch (e) { toast('保存失败'); }
     davPaint();
   }
-  function davTargetUrl(cfg) {
-    const base = cfg.url.replace(/\/?$/, '/') + DAV_FILE;
+  function davTargetUrl(cfg, lang) {
+    const base = cfg.url.replace(/\/?$/, '/') + davFileForLang(lang || activeLang);
     return encodeURI(base);
   }
-  function davProxyRequest(cfg, method, body) {
-    const target = davTargetUrl(cfg);
+  function davProxyUrl(cfg, lang) {
+    if (location.protocol !== 'file:') return '/api/dav';
+    const ep = ((loadSyncCfg().endpoint) || '').trim();
+    if (ep) {
+      try { return new URL(ep).origin + '/api/dav'; } catch (e) { }
+    }
+    return davTargetUrl(cfg, lang);
+  }
+  function davProxyRequest(cfg, method, body, lang) {
+    const target = davTargetUrl(cfg, lang);
     const headers = { 'X-Dav-Url': target };
     if (method === 'PUT') headers['Content-Type'] = 'application/json';
     if (cfg.user || cfg.pass) headers['Authorization'] = 'Basic ' + btoa(cfg.user + ':' + cfg.pass);
-    // 在线版走同源反代 /api/dav 解决坚果云 CORS；离线单文件版若配置了 syncEndpoint 则推导其 /api/dav
-    let proxyUrl = '/api/dav';
-    if (location.protocol === 'file:') {
-      const ep = (loadSyncCfg().endpoint || '').trim();
-      proxyUrl = ep ? ep.replace(/\/api\/sync\/?$/, '/api/dav') : target;
-    }
+    const proxyUrl = davProxyUrl(cfg, lang);
     return fetch(proxyUrl, { method, headers, body, cache: 'no-store' });
   }
-  async function davPush() {
+  async function davPush(targetLang) {
+    const lang = targetLang || activeLang;
     const cfg = davCfg();
     if (!cfg.url) { toast('先填坚果云目录地址并保存'); return; }
     $('#dav-msg').textContent = '备份上传中…';
     try {
-      const r = await davProxyRequest(cfg, 'PUT', JSON.stringify(S));
+      const payload = JSON.stringify(buildLanguageBackup(lang));
+      const r = await davProxyRequest(cfg, 'PUT', payload, lang);
       if (!r.ok) throw new Error('连接失败，请检查地址与账号密码');
       $('#dav-msg').textContent = '已备份到坚果云 ' + new Date().toLocaleTimeString();
       toast('已备份到坚果云');
@@ -3631,17 +3894,18 @@
       $('#dav-msg').textContent = '备份失败：' + e.message;
     }
   }
-  async function davPull() {
+  async function davPull(targetLang) {
+    const lang = targetLang || activeLang;
     const cfg = davCfg();
     if (!cfg.url) { toast('先填坚果云目录地址并保存'); return; }
     $('#dav-msg').textContent = '正在从坚果云恢复…';
     try {
-      const r = await davProxyRequest(cfg, 'GET');
+      const r = await davProxyRequest(cfg, 'GET', undefined, lang);
       if (!r.ok) throw new Error('连接失败，请检查地址与账号密码');
       const o = JSON.parse(await r.text());
-      const res = await restoreLanguageBackup(activeLang, o);
+      const res = await restoreLanguageBackup(lang, o);
       if (!res.ok) throw new Error(res.error || '格式不对');
-      go('home');
+      if (lang === activeLang) go('home');
       $('#dav-msg').textContent = '已从坚果云恢复';
       toast('已从坚果云恢复');
     } catch (e) {
@@ -3649,8 +3913,8 @@
     }
   }
   $('#btn-dav-save').addEventListener('click', davSaveCfg);
-  $('#btn-dav-push').addEventListener('click', davPush);
-  $('#btn-dav-pull').addEventListener('click', davPull);
+  $('#btn-dav-push').addEventListener('click', () => davPush(activeLang));
+  $('#btn-dav-pull').addEventListener('click', () => davPull(activeLang));
 
   /* ---------------- 键盘 ---------------- */
   document.addEventListener('keydown', e => {
@@ -3745,7 +4009,24 @@
     confirmPendingMigrationItem,
     dismissPendingMigrationItem,
     getWordById: wordById,
-    findWords
+    findWords,
+    // P2 同步与备份测试钩子
+    encodeFsrsBinaryV3,
+    decodeFsrsBinaryV3,
+    packSyncPayloadV3,
+    unpackSyncPayloadV3,
+    syncEndpointV3,
+    syncNow,
+    syncAllPending,
+    acceptRemoteReset,
+    syncKeyToUid,
+    getSyncMetaFor: lang => cloneObj(langSyncMetas[lang || activeLang]),
+    saveSyncCfg: cfg => { saveSyncCfg(cfg); refreshSyncMetasForCurrentCfg(); syncPaint(); },
+    davFileForLang,
+    davProxyUrl,
+    davPush,
+    davPull,
+    setFsrsFor: (lang, id, obj) => { langStates[lang].fsrs[id] = cloneObj(obj); saveForLang(lang, true); }
   };
 
   /* ---------------- 启动 ---------------- */
@@ -3828,8 +4109,8 @@
         if (syncMeta.dirty && loadSyncCfg().key) syncNow({ silent: true, pushOnly: true, keepalive: true });
       } else {
         if ((D.bg || 'desk') === 'desk') syncTheme();
-        if (loadSyncCfg().key && Date.now() - syncLastPullAt > SYNC_PULL_COOLDOWN) {
-          syncNow({ silent: true, pullOnly: !syncMeta.dirty });
+        if (loadSyncCfg().key && Date.now() - syncLastPullByLang[activeLang] > SYNC_PULL_COOLDOWN) {
+          syncNow({ lang: activeLang, silent: true, pullOnly: !langSyncMetas[activeLang].dirty });
         }
       }
     });

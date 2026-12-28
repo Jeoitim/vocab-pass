@@ -35,15 +35,15 @@ w.fetch = async (url, init = {}) => {
   const headers = init.headers || {};
   fetchLog.push({ url, method, headers, body: init.body });
 
-  if (url === '/api/sync') {
+  if (url === '/api/sync-v3/en') {
     const uid = headers['X-Sync-Uid'];
     const row = cloudDB.get(uid);
     if (method === 'GET') {
-      if (!row) return { ok: false, status: 404, json: async () => ({ error: 'Not found', ver: 0 }) };
+      if (!row) return { ok: false, status: 404, json: async () => ({ error: 'Not found', ver: 0, reset_gen: 0, lang: 'en' }) };
       if (headers['If-None-Match'] === `"v${row.ver}"`) {
         return { ok: false, status: 304, json: async () => null };
       }
-      return { ok: true, status: 200, json: async () => ({ ver: row.ver, payload: row.payload, updated_at: row.updated_at }) };
+      return { ok: true, status: 200, json: async () => ({ ver: row.ver, reset_gen: 0, lang: 'en', payload: row.payload, updated_at: row.updated_at }) };
     }
     if (method === 'PUT') {
       const body = JSON.parse(init.body);
@@ -51,15 +51,15 @@ w.fetch = async (url, init = {}) => {
       if (!row) {
         const next = { ver: 1, payload: body.payload, updated_at: Date.now() };
         cloudDB.set(uid, next);
-        return { ok: true, status: 200, json: async () => ({ ok: true, ver: 1 }) };
+        return { ok: true, status: 200, json: async () => ({ ok: true, ver: 1, reset_gen: 0, lang: 'en' }) };
       }
-      if (ifMatch !== '*' && ifMatch !== `"v${row.ver}"`) {
-        return { ok: false, status: 409, json: async () => ({ error: 'Conflict', ver: row.ver, payload: row.payload, updated_at: row.updated_at }) };
+      if (ifMatch !== `"v${row.ver}"`) {
+        return { ok: false, status: 409, json: async () => ({ error: 'Conflict', ver: row.ver, reset_gen: 0, lang: 'en', payload: row.payload, updated_at: row.updated_at }) };
       }
       row.ver += 1;
       row.payload = body.payload;
       row.updated_at = Date.now();
-      return { ok: true, status: 200, json: async () => ({ ok: true, ver: row.ver }) };
+      return { ok: true, status: 200, json: async () => ({ ok: true, ver: row.ver, reset_gen: 0, lang: 'en' }) };
     }
   }
 
@@ -151,7 +151,8 @@ w.eval(appSrc);
   const uploaded = JSON.parse(rec.payload);
   assert(uploaded.settings.deck === 'kaoyan' && uploaded.settings.pmode === 'mix' && uploaded.settings.kind === 'base', '云同步包含词库与过词范围设置');
   assert(uploaded.settings.theme === undefined && uploaded.settings.bg === undefined && uploaded.settings.bgShade === undefined, '云同步不包含主题与外观设置');
-  assert(uploaded.ff === 'b10' && typeof uploaded.f === 'string' && Buffer.from(uploaded.f, 'base64').length === 10, 'FSRS 状态采用 10 字节定长二进制编码（b10）');
+  assert(uploaded.v === 3 && uploaded.lang === 'en', '云同步载荷声明 v=3 且 lang=en');
+  assert(uploaded.ff === 'b16' && typeof uploaded.f === 'string' && Buffer.from(uploaded.f, 'base64').length === 16, 'FSRS 状态采用 16 字节定长二进制编码（b16，32位编号）');
 
   // 再次同步：应触发 If-None-Match 304，不执行 PUT
   fetchLog.length = 0;
@@ -211,7 +212,7 @@ w.eval(appSrc);
   fetchLog.length = 0;
   $('#btn-dav-push').click();
   await tick(80);
-  assert(fetchLog.some(f => f.url === '/api/dav' && f.method === 'PUT' && f.headers['X-Dav-Url'].includes('%E8%80%83%E7%A0%94')), '坚果云备份走同源反代 /api/dav 且正确编码中文路径');
+  assert(fetchLog.some(f => f.url === '/api/dav' && f.method === 'PUT' && f.headers['X-Dav-Url'].includes('%E8%80%83%E7%A0%94') && f.headers['X-Dav-Url'].includes('vocabpass-en-v3.json')), '坚果云备份走同源反代 /api/dav 且使用分语言文件名 vocabpass-en-v3.json');
 
   assert(errs.length === 0, '无 JS 运行时错误' + (errs.length ? '：' + errs[0] : ''));
   console.log(fails ? `\n${fails} 项失败` : '\n同步与外观测试全部通过');

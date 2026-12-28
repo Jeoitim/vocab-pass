@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-- **当前阶段**：P1 完成，准备进入 P2
+- **当前阶段**：P2 完成，准备进入 P3
 - **开发分支**：`feat/japanese-jlpt`（基线提交 `45c8265`，未修改 `main`）
 - **最近更新**：2026-12-29
 
@@ -11,54 +11,36 @@
 | 阶段 | 状态 | Commit | 说明 |
 | --- | --- | --- | --- |
 | P0 工程检查与数据准备 | 已完成 | `146d6cb` | 冻结英语 v2 映射、修复 `deck_switch.js`、固定 OpenJLPT 快照、构建 114 条日语试验词库 |
-| P1 稳定词条身份与本地数据隔离 | 已完成 | 待本阶段提交后回填 | 稳定 `(lang, itemId)`、v3 分片注册表、分语言 localStorage/IDB、切换事务、v2→v3 安全迁移 |
-| P2 后端同步与备份系统 | 待开始 | — | `progress_v3`、`/api/sync-v3/{lang}`、32 位二进制编码、分语言 JSON/WebDAV、本地 D1 集成测试 |
+| P1 稳定词条身份与本地数据隔离 | 已完成 | `b5a9aa8` | 稳定 `(lang, itemId)`、v3 分片注册表、分语言 localStorage/IDB、切换事务、v2→v3 安全迁移 |
+| P2 后端同步与备份系统 | 已完成 | 待本阶段提交后回填 | `progress_v3`、`/api/sync-v3/{lang}`、`b16` 32 位编码、分语言 JSON/WebDAV、本地 SQLite/D1 全场景集成测试 |
 | P3 日语 UI、发音与学习体验 | 待开始 | — | 语言标签、日语短语境卡、构词/用法折叠、FSRS 适配、多语言发音与百词试学 |
 | P4 完整 N5、N4 词库生产 | 待开始 | — | OpenJLPT + JMdict + Tatoeba + 开源中文释义流水线，完成 N5 (674) 与 N4 (630) |
 | P5 完整 N3、N2、N1 词库与最终验收 | 待开始 | — | 完成 N3 (1658)、N2 (1776)、N1 (3070)，数据质量审计、浏览器验收、构建优化与文档收尾 |
 
-## P0 已完成事项（`146d6cb`）
+## P2 已完成事项
 
-1. 创建 `feat/japanese-jlpt` 分支，保留既有 `README.md` 与 `docs/japanese-roadmap.md`。
-2. 修复 `test/deck_switch.js`，分别断言大纲主分母、额外掌握派生分母和弹窗总量。
-3. 生成冻结英语 v2 映射：`data/migration/en_v2_legacy_manifest.json`、`data/migration/en_v2_pos_map.json`（765.6 KiB，0 还原误差）。
-4. 固定 OpenJLPT `cc55e75f14e911fa2ad6eb4d6fdfdf93e8779c40` 快照至 `data/raw/ja/`（已 gitignore），总计 7,808 条。
-5. 生成 114 条高质量日语试验词库 `data/ja/sample_100.json` 与 12 组发音审计用例 `data/ja/pronunciation_audit_cases.json`。
-
-## P1 已完成事项
-
-1. **稳定词条身份注册表**（`scripts/build_multilingual_decks.py`）：
-   - `data/en/item_registry.json`：20,169 个唯一规范化英语词条（`abandon=988` 跨六库一致，`credit=967` vs `credibility=6910` 独立）。
-   - `data/ja/item_registry.json`：114 个唯一日语 `(w|r)` 学习项（`開く|あく=0` vs `開く|ひらく=38` 独立，刻意与 `en:0/42` 重叠编号以压测隔离）。
-2. **分片注册契约升级**：全部 11 个分片（6 个公开英语库 + 5 个 P1 门控隐藏的日语试学库）统一使用 `__VP_REGISTER_DECK__` 注入 `window.KV_DECK_SHARDS`，消除并发 `window.KV_DECK_WORDS` 竞态；生成按需懒加载迁移映射 `www/decks/en_v2_pos_map.js`。保留 `window.KV_WORDS` 兼容 `perf.js` / `single.js`。同步更新 `build_data3.py`。
-3. **本地数据绝对隔离（`www/app.js`）**：
-   - 运行时彻底替换数组下标读写为 `byId` / `wordById(id)`，`wIndex` 改为 `lower -> itemId[]`。
-   - 分离存储：`kv.device.v3` / `device:v3`（仅设备公共设置）、`kv.state.v3.en|ja` / `state:v3:en|ja`（各语言独立进度与会话）、`kv.sync.meta.v3.en|ja`（各语言独立同步元数据）、`kv.migration.v3` / `migration:v3`。
-   - 分语言独立防抖保存定时器 `saveTimers = { en, ja }`，多标签页 `storage` 事件按语言路由。
-   - 事务化 `switchContext(targetLang, targetDeckId, opts)`：切换前强制提交旧语言改动、停止音频、关闭弹窗/菜单、通过 `switchGen` 丢弃迟到的旧加载响应；跨语言切换保留原语言未完成会话。
-   - 分语言 `resetLanguageProgress`（递增 `resetGen`）、`buildLanguageBackup`、`restoreLanguageBackup`（严格拒绝错语言或缺失 `lang` 的 v3 备份）。
-   - P1 期间公开词库弹窗仅展示英语六库，日语通过 `__VP_TEST__` 测试验证，待 P3 开放标签 UI。
-4. **一次性英语 v2 → v3 安全迁移引擎**：
-   - 保留原始 `kv.state.v2` 与 IDB `state` 不改不删，支持仅 LS、仅 IDB、较新副本选择与旧版 v2 英语备份。
-   - 歧义位置下标（如 `pos 0`）绝不按 `settings.deck` 猜测，隔离进 `pendingReview.ambiguous` 并保留候选列表；支持预览、导出、手动确认/忽略。
-   - 临时键 `.tmp` 写入并回读校验数量守恒（0 静默丢弃），支持幂等重跑、写入中断恢复、预存 v3 优先保留与 `rollbackLegacyV2`。
-   - 全程不触碰日语分区 `kv.state.v3.ja`。
-5. **测试验证（10/10 全部通过）**：
-   - `node test/run2.js`：通过
-   - `node test/painless_fsrs.js`：通过
-   - `node test/sync_and_theme.js`：通过
-   - `node test/deck_switch.js`：通过（新增 `abandon` 跨词库继承 & `due(id=0)` 零污染断言）
-   - `node test/exam_tags.js`：通过
-   - `node test/single.js`：通过（`dist/VocabPass.html` 17.70 MB）
-   - `node test/p0_baseline.js`：通过（确认 v3 稳定 ID 已解决历史冲突）
-   - `node test/ja_sample_baseline.js`：通过
-   - `node test/language_isolation.js`：通过（39+ 项隔离断言全绿）
-   - `node test/migration.js`：通过（26+ 项迁移断言全绿）
-
-## 已知问题与待办
-
-- 同步接口仍为兼容 `/api/sync`，将在 **P2** 升级为独立 `/api/sync-v3/{lang}` + D1 `progress_v3` + 32 位二进制编码 + 本地 D1 集成测试。
+1. **D1 表结构与迁移脚本**：
+   - 更新 `schema.sql`：保留旧表 `progress`，新增 `progress_v3(uid, lang, ver, reset_gen, payload, updated_at)`（主键 `(uid, lang)`，`CHECK (lang IN ('en', 'ja'))`）与索引 `idx_progress_v3_updated`。
+   - 新增幂等增量迁移脚本 `migrations/0002_progress_v3.sql`。
+   - 更新 `wrangler.toml.example`（`compatibility_date = "2026-12-01"`、`observability` 配置、迁移指令）。
+   - 新增部署与回滚说明 `docs/sync-migration-and-deployment.md`。
+2. **Pages Functions 接口**：
+   - 新增 `functions/api/sync-v3/[lang].js`：仅允许 `en`/`ja`，校验 `X-Sync-Uid`、UTF-8 512 KiB 上限、载荷版本/语言/词库归属/`mf`/`ff=b16`、禁用字段，所有 SQL 条件限定 `(uid, lang)`，拒绝 `If-Match: *` 盲覆盖已存在记录，强制校验 `reset_gen` 单调递增阻止旧设备复活已清空进度。
+   - 更新 `functions/api/sync.js`：保留旧 v2 英语同步兼容，严格拒绝 `v >= 3` 或 `lang === 'ja'` 写入旧表，并改用 `TextEncoder` 精确计算 UTF-8 字节长度。
+3. **客户端同步与二进制编码（`www/app.js`）**：
+   - 新增 `b16` 定长 16 字节二进制编解码（32 位 `itemId`、分钟级 `last`、`reps` 0–255、`lapses` 0–63、`st` 及 `mute`/`calibrated`/`weakReading`/`weakMeaning`/`weakUsage` 标志位）。
+   - `applyCurveCalibration()` 写入 `calibrated: 1`。
+   - 同步元数据按 `(endpoint, key, lang)` 分键，换码或换地址绝不自动投递旧队列；各语言独立 `syncBusyByLang` / `syncPushTimers` / `syncBackoffByLang` / `syncLastPullByLang`。
+   - 在途修订安全：PUT 成功后仅清理与发送快照匹配的 `pendingMarks`；迟到响应只写所属语言，不触碰 UI 或打断进行中的学习会话。
+   - 旧服务端（`405` 或无数字 `ver` 的 `404`）保留本机数据并提示升级，日语绝不回退 `/api/sync`。
+   - `resetConflict` 检测与 `acceptRemoteReset(lang)` 显式确认流程。
+   - WebDAV 改为分语言文件名 `vocabpass-en-v3.json` / `vocabpass-ja-v3.json`，`file://` 下通过 `new URL(ep).origin + '/api/dav'` 显式解析反代地址。
+4. **实测满量 UTF-8 同步载荷体积**：
+   - 英语全量（20,169 词，`b2` + `b16`）：**437,143 字节（426.9 KiB）**（< 512 KiB，余量 85.1 KiB）
+   - 日语全量（7,808 词，`b2` + `b16`）：**169,326 字节（165.4 KiB）**（< 512 KiB，余量 346.6 KiB）
+5. **测试验证（11/11 全部通过）**：
+   - `run2.js`, `painless_fsrs.js`, `sync_and_theme.js`（升级至 `/api/sync-v3/en` 与 `b16`）, `deck_switch.js`, `exam_tags.js`, `single.js`, `p0_baseline.js`, `ja_sample_baseline.js`, `language_isolation.js`, `migration.js`, `sync_v3_d1_integration.mjs`（32/32 真实 SQLite/D1 场景全绿）。
 
 ## 下一步工作
 
-进入 **P2：后端同步与备份系统**。
+进入 **P3：日语 UI、发音与学习体验**。

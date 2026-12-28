@@ -4,6 +4,7 @@
 
 const MAX_PAYLOAD_BYTES = 512 * 1024; // 512 KB 安全上限（覆盖全量 GRE 及多词库 FSRS 二进制同步）
 const UID_RE = /^[a-f0-9]{32,64}$/i;
+const textEncoder = new TextEncoder();
 
 function corsHeaders(request, env) {
   const origin = request.headers.get('Origin') || '*';
@@ -91,7 +92,7 @@ export async function onRequest(context) {
 
     if (request.method === 'PUT') {
       const bodyText = await request.text();
-      if (bodyText.length > MAX_PAYLOAD_BYTES) {
+      if (textEncoder.encode(bodyText).byteLength > MAX_PAYLOAD_BYTES) {
         return jsonResp({ error: 'Payload too large' }, 413, cors);
       }
 
@@ -103,9 +104,17 @@ export async function onRequest(context) {
       }
 
       const payload = typeof body.payload === 'string' ? body.payload : JSON.stringify(body.payload || {});
-      if (payload.length > MAX_PAYLOAD_BYTES) {
+      if (textEncoder.encode(payload).byteLength > MAX_PAYLOAD_BYTES) {
         return jsonResp({ error: 'Payload too large' }, 413, cors);
       }
+
+      // 拒绝新版 v3 或日语载荷写入旧版同步表
+      try {
+        const parsedPayload = JSON.parse(payload);
+        if (parsedPayload && typeof parsedPayload === 'object' && (parsedPayload.v >= 3 || parsedPayload.lang === 'ja')) {
+          return jsonResp({ error: 'Legacy sync endpoint does not accept v3 or Japanese payloads' }, 400, cors);
+        }
+      } catch (e) { }
 
       const ifMatchRaw = (request.headers.get('If-Match') || '').trim();
       const force = ifMatchRaw === '*';

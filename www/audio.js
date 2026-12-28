@@ -117,6 +117,17 @@
     return !!m && Object.keys(m).length > 0;
   }
 
+  function getWordAudioMeta(item, lang) {
+    if (!item) return null;
+    const L = langPrefixOf(lang);
+    const id = Number.isInteger(item.id) ? item.id : item.i;
+    return lookupManifest(L, [
+      id !== undefined && item.r ? `${id}:${item.r}` : '',
+      item.w && item.r ? `${item.w}|${item.r}` : '',
+      id !== undefined ? String(id) : ''
+    ]);
+  }
+
   function clearAudioManifest(lang) {
     if (lang) manifests[langPrefixOf(lang)] = Object.create(null);
     else {
@@ -300,6 +311,7 @@
     selectVoice,
     registerAudioManifest,
     hasManifest,
+    getWordAudioMeta,
     clearAudioManifest,
     speakWord,
     speakExample,

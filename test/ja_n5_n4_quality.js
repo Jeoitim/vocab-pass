@@ -23,7 +23,7 @@ const META_RE = /(?:尚未创建|尚未創建|对应的日语汉字有|音节.{0
 const LATIN_WORD_RE = /[A-Za-z]{3,}/;
 const TRAD_RE = /[國學語書買賣說長門開關間時間車馬鳥魚龍東風電頭飯飲館駅驛廣點體邊過還這進達選運鄰郵鐵銀錢鏡鐘響頁題願顔類飛餅餓鮮點齊齒齡誰]/;
 
-const checkLevels = process.argv.slice(2).length ? process.argv.slice(2) : ['n5', 'n4'];
+const checkLevels = process.argv.slice(2).length ? process.argv.slice(2) : ['n5', 'n4', 'n3', 'n2', 'n1'];
 const globalSeen = new Map();
 
 const EXPECTED_MIN = { n5: 674, n4: 630, n3: 1658, n2: 1776, n1: 3070 };
@@ -92,10 +92,22 @@ if (checkLevels.includes('n5') && checkLevels.includes('n4')) {
   const aku = all.find(x => x.w === '開く' && x.r === 'あく');
   const hiraku = all.find(x => x.w === '開く' && x.r === 'ひらく');
   assert(!!aku && !!hiraku && aku.id !== hiraku.id, 'N5+N4 同形异读「開く(あく)/(ひらく)」独立存在且 ID 不同');
-  const n5Keys = new Set(n5Words.map(x => `${x.w}|${x.r}`));
-  const xDups = n4Words.filter(x => n5Keys.has(`${x.w}|${x.r}`));
-  assert(xDups.length === 0, `N5 与 N4 无跨级重复 (w,r) 键 (${xDups.length})`);
 }
+// 跨所有检查级别的全局重复 (w,r) 检测
+const crossCheck = new Map();
+let crossDups = 0;
+for (const lvl of checkLevels) {
+  for (const x of loadShard(`jlpt-${lvl}`).words) {
+    const k = `${x.w}|${x.r}`;
+    if (crossCheck.has(k)) {
+      crossDups++;
+      console.error(`  cross-level dup: ${k} in ${crossCheck.get(k)} and ${lvl}`);
+    } else {
+      crossCheck.set(k, lvl);
+    }
+  }
+}
+assert(crossDups === 0, `${checkLevels.map(s => s.toUpperCase()).join('+')} 全局无跨级重复 (w,r) 键 (${crossDups})`);
 
 // 检查 Tatoeba 音频清单仅含开放许可（无 NC/ND）
 const audFp = path.join(ROOT, 'www', 'decks', 'ja_audio_manifest.js');

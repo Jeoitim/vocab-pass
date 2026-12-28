@@ -997,8 +997,12 @@
           `<button class="chip" data-filter="vague">认识</button>` +
           `<button class="chip" data-filter="unknown">困难</button>` +
           `<button class="chip" data-filter="fresh">未学</button>` +
+          `<button class="chip" data-filter="weakReading">待补读音</button>` +
           `<button class="chip" data-filter="homograph">同形异读</button>` +
-          `<button class="chip" data-filter="trans">自他·复合</button>`
+          `<button class="chip" data-filter="false_friend">易混·同形</button>` +
+          `<button class="chip" data-filter="compound_verb">复合动词</button>` +
+          `<button class="chip" data-filter="transitivity_pair">自他动词</button>` +
+          `<button class="chip" data-filter="polysemous">多义词</button>`
         : `<button class="chip active" data-filter="all">大纲全部</button>` +
           `<button class="chip" data-filter="known">熟悉</button>` +
           `<button class="chip" data-filter="vague">认识</button>` +
@@ -2086,11 +2090,23 @@
     if (x.trans === 'vi') meta.push('<span class="ja-meta-pill">自动词</span>');
     else if (x.trans === 'vt') meta.push('<span class="ja-meta-pill">他动词</span>');
     else if (x.trans === 'vivt') meta.push('<span class="ja-meta-pill">自他两用</span>');
+    const tags = Array.isArray(x.tags) ? x.tags : [];
+    const sensesArr = Array.isArray(x.s) ? x.s : [];
+    if (tags.includes('compound_verb')) meta.push('<span class="ja-meta-pill">复合动词</span>');
+    if (tags.includes('transitivity_pair')) meta.push('<span class="ja-meta-pill">自他对照</span>');
+    if (tags.includes('false_friend')) meta.push('<span class="ja-meta-pill warn">日中同形异义</span>');
+    if (tags.includes('onomatopoeia')) meta.push('<span class="ja-meta-pill">拟声拟态</span>');
+    if (tags.includes('formal')) meta.push('<span class="ja-meta-pill">书面语</span>');
+    if (tags.includes('spoken')) meta.push('<span class="ja-meta-pill">口语</span>');
+    if (tags.includes('polysemous') || sensesArr.length >= 2) meta.push('<span class="ja-meta-pill">多义词</span>');
     if (meta.length) out.push(`<div class="ja-head-meta">${meta.join('')}</div>`);
     if (Array.isArray(x.alt) && x.alt.length) {
       out.push(`<div class="ja-alt-line">常用异体：${esc(x.alt.join(' / '))}</div>`);
     }
     if (x.m) out.push(`<div class="ja-core-meaning">${esc(x.m)}</div>`);
+    if (x.note) {
+      out.push(`<div class="ja-note-box">${esc(x.note)}</div>`);
+    }
 
     const senses = Array.isArray(x.s) ? x.s : [];
     if (senses.length) {
@@ -2135,11 +2151,18 @@
     }
 
     const src = x.source || {};
-    const statusMap = { reviewed: '已校对', draft: '待校对', machine: '待人工审校' };
+    const statusMap = { reviewed: '已校对', 'wiktionary-verified': '词典核验', draft: '待校对', machine: '待人工审校' };
+    const wordAud = (window.VocabAudio && typeof window.VocabAudio.getWordAudioMeta === 'function')
+      ? window.VocabAudio.getWordAudioMeta(x, 'ja')
+      : null;
+    const audLine = wordAud && wordAud.kind === 'human'
+      ? `<br>词音：真人录音（${esc(wordAud.author || 'Tofugu / WaniKani')}，${esc(wordAud.license || 'CC BY-SA 4.0')}）`
+      : '';
     out.push(`<details class="ja-fold" data-fold="source"><summary>数据来源与许可</summary><div class="ja-fold-body">` +
       `词条：${esc(src.headword || '—')}　释义：${esc(src.gloss || '—')}　例句：${esc(src.example || '—')}<br>` +
       (x.jmdictId ? `词典参考编号：${esc(x.jmdictId)}　` : '') +
       `许可：${esc(x.license || 'CC BY-SA 4.0')}　状态：${esc(statusMap[x.reviewStatus] || x.reviewStatus || '待校对')}` +
+      audLine +
       `</div></details>`);
 
     return out.join('');
@@ -2374,7 +2397,12 @@
       if (listState.filter === 'unknown' && m !== 3) continue;
       if (listState.filter === 'fresh' && m !== 0) continue;
       if (listState.filter === 'sense' && !x.y) continue;
+      if (listState.filter === 'weakReading' && !(S.fsrs[i] && S.fsrs[i].weakReading === 1)) continue;
       if (listState.filter === 'homograph' && !tags.includes('homograph')) continue;
+      if (listState.filter === 'false_friend' && !tags.includes('false_friend')) continue;
+      if (listState.filter === 'compound_verb' && !tags.includes('compound_verb')) continue;
+      if (listState.filter === 'transitivity_pair' && !tags.includes('transitivity_pair')) continue;
+      if (listState.filter === 'polysemous' && !tags.includes('polysemous') && !(Array.isArray(x.s) && x.s.length >= 2)) continue;
       if (listState.filter === 'trans' && !tags.includes('transitivity_pair') && !tags.includes('compound_verb')) continue;
       if (q) {
         const hayParts = [x.w, x.r || '', x.m || '', Array.isArray(x.alt) ? x.alt.join(' ') : ''];

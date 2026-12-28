@@ -257,6 +257,46 @@ function createEnv() {
   assert(expText.includes('日语参考词汇') && expText.includes('CC BY-SA 4.0'),
     '日语导出包含级别、读音与数据来源许可信息');
 
+  // 验证 advanced 日语词表筛选芯片与标签展示（易混·同形、复合动词、自他动词、待补读音、多义词）
+  await T.switchContext('ja', 'jlpt-n1', { scope: 'cumulative', silent: true });
+  w.document.querySelector('.tab[data-view="list"]').click();
+  await tick(30);
+  const jaChips = [...w.document.querySelectorAll('#chips-filter .chip')].map(c => c.dataset.filter);
+  assert(['weakReading', 'false_friend', 'compound_verb', 'transitivity_pair', 'polysemous'].every(f => jaChips.includes(f)),
+    '日语词表包含 待补读音/易混·同形/复合动词/自他动词/多义词 筛选芯片');
+  w.document.querySelector('#chips-filter .chip[data-filter="false_friend"]').click();
+  assert($('#list-body').textContent.includes('手紙') || $('#list-body').textContent.includes('新聞') || $('#list-body').textContent.includes('娘'),
+    '「易混·同形」筛选命中日中同形异义词');
+  w.document.querySelector('#chips-filter .chip[data-filter="compound_verb"]').click();
+  assert($('#list-body').querySelectorAll('.li').length > 0, '「复合动词」筛选命中复合动词');
+  w.document.querySelector('#chips-filter .chip[data-filter="weakReading"]').click();
+  assert($('#list-body').querySelectorAll('.li').length > 0, '「待补读音」筛选命中本轮读音薄弱项');
+  w.document.querySelector('#chips-filter .chip[data-filter="all"]').click();
+
+  // 验证 Wikimedia Commons 真人词音清单已懒加载并可解析学校(がっこう)
+  await tick(40);
+  const gakkouId = T.findWords('学校')[0];
+  const gakkou = gakkouId !== undefined ? T.getWordById(gakkouId) : null;
+  const gMeta = gakkou && A.getWordAudioMeta ? A.getWordAudioMeta(gakkou, 'ja') : null;
+  assert(!!gMeta && gMeta.kind === 'human' && /CC BY-SA/i.test(gMeta.license || ''),
+    'Wikimedia Commons CC BY-SA 4.0 真人词音可被 VocabAudio 正确解析（学校/がっこう）');
+
+  // 验证详情弹层展示日中同形异义警告提示（不隐藏在折叠区中）
+  const tegamiId = T.findWords('手紙').find(id => (T.getWordById(id) || {}).r === 'てがみ');
+  if (tegamiId !== undefined) {
+    w.document.querySelector('#chips-filter .chip[data-filter="false_friend"]').click();
+    const row = w.document.querySelector(`#list-body .li[data-i="${tegamiId}"] .li-main`) || w.document.querySelector(`#list-body .li[data-i="${tegamiId}"]`);
+    if (row) row.click();
+    await tick(30);
+    const allModals = [...w.document.querySelectorAll('.modal')];
+    const wm = allModals.find(m => m.innerHTML.includes('modal-word') && m.innerHTML.includes('手紙'));
+    const wmHtml = (wm && wm.innerHTML) || '';
+    assert(wmHtml.includes('日中同形异义') && wmHtml.includes('ja-note-box'),
+      '日中同形异义词详情直接展示标签与提示框');
+    const closeWm = wm && wm.querySelector('.modal-close');
+    if (closeWm) closeWm.click();
+  }
+
   // 确认 Stella 与英语完全隔离
   assert(Object.keys(T.getState('en').marks).length === 0, '完成日语试学后英语进度仍为空');
   assert(errs.length === 0, '无 JS 运行时错误' + (errs.length ? ': ' + errs[0] : ''));

@@ -3117,6 +3117,10 @@
       if (!opts.silent) toast('词库不可用');
       return false;
     }
+    if (isDeckOfflineMissing(d)) {
+      if (!opts.silent) toast('当前离线包未包含 ' + d.name);
+      return false;
+    }
 
     const langChanging = targetLang !== activeLang;
     const deckChanging = targetDeckId !== curDeck;
@@ -3213,8 +3217,17 @@
   // 独立预览状态：切换标签只预览，取消后原学习状态完全不变
   const pickerPreview = { lang: 'en', scope: 'level' };
 
+  function isDeckOfflineMissing(d) {
+    if (!window.__VP_OFFLINE_SINGLE__) return false;
+    if (deckCache.has(d.id)) return false;
+    if (window.KV_DECK_SHARDS && window.KV_DECK_SHARDS[d.id]) return false;
+    if (d.id === 'kaoyan' && window.KV_WORDS && window.KV_WORDS.length) return false;
+    return true;
+  }
+
   function deckProgressLabel(d) {
     if (!d.ready) return '即将支持';
+    if (isDeckOfflineMissing(d)) return '未包含';
     const lang = d.lang || 'en';
     const st = langStates[lang];
     if (deckCache.has(d.id)) {
@@ -3244,11 +3257,13 @@
       const on = d.id === curDeck && pLang === activeLang;
       const remembered = !on && d.id === selectedDeckId && pLang !== activeLang;
       const ini = pLang === 'ja' ? d.name.replace(/^JLPT\s*/i, '') : d.name.slice(0, 1);
+      const offMissing = isDeckOfflineMissing(d);
+      const disabled = !d.ready || offMissing;
       const count = deckProgressLabel(d);
-      return `<div class="deck-item ${on || remembered ? 'on' : ''} ${d.ready ? '' : 'off'}" data-id="${d.id}" data-lang="${pLang}" role="button" tabindex="0">
+      return `<div class="deck-item ${on || remembered ? 'on' : ''} ${disabled ? 'off' : ''}" data-id="${d.id}" data-lang="${pLang}" role="button" tabindex="0">
         <div class="deck-ic">${esc(ini)}</div>
         <div class="deck-tx">
-          <div class="deck-nm">${esc(d.name)}${d.ready ? '' : '<span class="tag-soon">待扩充</span>'}</div>
+          <div class="deck-nm">${esc(d.name)}${offMissing ? '<span class="tag-soon">未包含</span>' : (d.ready ? '' : '<span class="tag-soon">待扩充</span>')}</div>
           <div class="deck-sb">${esc(d.sub || '')}</div>
         </div>
         <div class="deck-ct">${esc(count)}</div>

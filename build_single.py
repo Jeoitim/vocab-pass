@@ -51,7 +51,7 @@ def main():
         assert src in css, src
         css = css.replace(src, 'data:image/webp;base64,' + base64.b64encode(image.read_bytes()).decode())
     out = out.replace('<link rel="stylesheet" href="style.css">', '<style>\n' + css + '\n</style>')
-    data_bundle = data + ('\n' + '\n'.join(inlined_decks) if inlined_decks else '')
+    data_bundle = 'window.__VP_OFFLINE_SINGLE__=true;\n' + data + ('\n' + '\n'.join(inlined_decks) if inlined_decks else '')
     out = out.replace('<script src="data.js"></script>', '<script>\n' + data_bundle + '\n</script>')
     # 离线单文件版如包含日语词库，在 audio.js 之后内联开放许可例句音频清单
     ja_aud_fp = Path('www/decks/ja_audio_manifest.js')

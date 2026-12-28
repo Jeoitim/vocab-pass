@@ -1,13 +1,23 @@
 # -*- coding: utf-8 -*-
 """Fetch pinned open-licensed Japanese source snapshots into data/raw/ja/.
 
-Downloads from pinned commit of evanclan/OpenJLPT (CC BY-SA 4.0) via raw.githubusercontent.com
-and records exact SHA-256 checksums, sizes, and entry counts in data/raw/ja/source_manifest.json.
-Note: data/raw/ is gitignored and never committed directly.
+Sources (all gitignored under data/raw/):
+  1. evanclan/OpenJLPT (pinned commit cc55e75f14e911fa2ad6eb4d6fdfdf93e8779c40, CC BY-SA 4.0)
+     - NOTICE.md, LICENSE
+     - data/json/vocab/n5..n1.json
+     - data/json/kanji/n5..n1.json
+  2. Tatoeba bulk exports (CC BY 2.0 FR / CC0 text; per-recording audio license filter)
+     - jpn-cmn_links.tsv.bz2
+     - jpn_sentences_detailed.tsv.bz2
+     - cmn_sentences.tsv.bz2
+     - jpn_sentences_with_audio.tsv.bz2
+  3. Kaikki.org Chinese Wiktionary dumps (CC BY-SA 4.0)
+     - kaikki.org-dictionary-日语.jsonl (~34.6 MB)
+     - kaikki.org-dictionary-日語.jsonl (~86.7 MB)
 """
+import argparse
 import hashlib
 import json
-import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -23,133 +33,122 @@ EXPECTED_COUNTS = {
     "n1": 3070,
 }
 
+TATOEBA_FILES = {
+    "jpn-cmn_links.tsv.bz2": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn-cmn_links.tsv.bz2",
+    "jpn_sentences_detailed.tsv.bz2": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_detailed.tsv.bz2",
+    "cmn_sentences.tsv.bz2": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2",
+    "jpn_sentences_with_audio.tsv.bz2": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_with_audio.tsv.bz2",
+}
 
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+KAIKKI_FILES = {
+    "zh_ja_simp.jsonl": "https://kaikki.org/zhwiktionary/%E6%97%A5%E8%AF%AD/kaikki.org-dictionary-%E6%97%A5%E8%AF%AD.jsonl",
+    "zh_ja_trad.jsonl": "https://kaikki.org/zhwiktionary/%E6%97%A5%E8%AA%9E/kaikki.org-dictionary-%E6%97%A5%E8%AA%9E.jsonl",
+}
 
 
-def download(url: str, timeout: int = 30) -> bytes:
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download_to(url: str, dest: Path, force: bool = False, timeout: int = 120) -> dict:
+    if dest.exists() and dest.stat().st_size > 0 and not force:
+        return {
+            "url": url,
+            "bytes": dest.stat().st_size,
+            "sha256": sha256_file(dest),
+            "cached": True,
+        }
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".part")
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "VocabPass-JP-Pipeline/0.1 (local build)"},
+        headers={"User-Agent": "VocabPass-JP-Pipeline/0.2 (local build)"},
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
-
-
-def try_download_any(candidates):
-    last_err = None
-    for rel in candidates:
-        url = f"{BASE_RAW}/{rel}"
-        try:
-            data = download(url)
-            return rel, url, data
-        except urllib.error.HTTPError as e:
-            last_err = f"{url} -> HTTP {e.code}"
-        except Exception as e:
-            last_err = f"{url} -> {e}"
-    raise RuntimeError(f"Failed to download any of {candidates}: {last_err}")
+    with urllib.request.urlopen(req, timeout=timeout) as resp, open(tmp, "wb") as out:
+        while True:
+            chunk = resp.read(1 << 18)
+            if not chunk:
+                break
+            out.write(chunk)
+    tmp.replace(dest)
+    return {
+        "url": url,
+        "bytes": dest.stat().st_size,
+        "sha256": sha256_file(dest),
+        "cached": False,
+    }
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--skip-kaikki", action="store_true")
+    parser.add_argument("--skip-tatoeba", action="store_true")
+    args = parser.parse_args()
+
     root = Path(__file__).resolve().parent.parent
-    out_dir = root / "data" / "raw" / "ja" / "openjlpt"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    raw_dir = root / "data" / "raw" / "ja"
+    oj_dir = raw_dir / "openjlpt"
+    kanji_dir = oj_dir / "kanji"
+    tat_dir = raw_dir / "tatoeba"
+    kai_dir = raw_dir / "kaikki"
 
     manifest = {
-        "source": "evanclan/OpenJLPT",
-        "commit": OPENJLPT_COMMIT,
-        "license": "CC BY-SA 4.0",
-        "files": {},
-        "counts": {},
+        "openjlpt": {"source": "evanclan/OpenJLPT", "commit": OPENJLPT_COMMIT, "license": "CC BY-SA 4.0", "files": {}, "counts": {}},
+        "tatoeba": {"source": "Tatoeba exports", "license": "CC BY 2.0 FR / CC0 (text); per-recording license (audio)", "files": {}},
+        "kaikki": {"source": "Kaikki.org zhwiktionary", "license": "CC BY-SA 4.0", "files": {}},
     }
 
-    # Fetch NOTICE.md and LICENSE if available
-    for meta_name, candidates in [
-        ("NOTICE.md", ["NOTICE.md", "notice.md"]),
-        ("LICENSE", ["LICENSE", "LICENSE.md", "LICENSE.txt"]),
-    ]:
-        try:
-            rel, url, data = try_download_any(candidates)
-            dest = out_dir / meta_name
-            dest.write_bytes(data)
-            manifest["files"][meta_name] = {
-                "path": rel,
-                "url": url,
-                "bytes": len(data),
-                "sha256": sha256_bytes(data),
-            }
-            print(f"Downloaded {meta_name}: {len(data)} bytes ({rel})")
-        except RuntimeError as e:
-            print(f"Warning: {e}")
+    # 1. OpenJLPT meta & vocab
+    for meta_name in ("NOTICE.md", "LICENSE"):
+        url = f"{BASE_RAW}/{meta_name}"
+        info = download_to(url, oj_dir / meta_name, args.force, timeout=45)
+        manifest["openjlpt"]["files"][meta_name] = info
+        print(f"[OpenJLPT] {meta_name}: {info['bytes']:,} bytes (cached={info['cached']})")
 
-    # Fetch vocab N5-N1
     total = 0
     for lvl in ["n5", "n4", "n3", "n2", "n1"]:
-        candidates = [
-            f"data/json/vocab/{lvl}.json",
-            f"data/json/vocab/jlpt_{lvl}.json",
-            f"data/json/vocab/{lvl.upper()}.json",
-        ]
-        rel, url, data = try_download_any(candidates)
-        dest = out_dir / f"{lvl}.json"
-        dest.write_bytes(data)
-        parsed = json.loads(data.decode("utf-8"))
-        if isinstance(parsed, list):
-            items = parsed
-        elif isinstance(parsed, dict):
-            # Support common envelope shapes
-            for k in ("words", "entries", "vocab", "data", "items"):
-                if isinstance(parsed.get(k), list):
-                    items = parsed[k]
-                    break
-            else:
-                items = list(parsed.values())
-        else:
-            items = []
+        url = f"{BASE_RAW}/data/json/vocab/{lvl}.json"
+        dest = oj_dir / f"{lvl}.json"
+        info = download_to(url, dest, args.force, timeout=60)
+        items = json.loads(dest.read_text(encoding="utf-8"))
         cnt = len(items)
         total += cnt
-        manifest["files"][f"vocab/{lvl}.json"] = {
-            "path": rel,
-            "url": url,
-            "bytes": len(data),
-            "sha256": sha256_bytes(data),
-        }
-        manifest["counts"][lvl] = cnt
-        expected = EXPECTED_COUNTS[lvl]
-        status = "MATCH" if cnt == expected else f"DIFF (expected {expected})"
-        print(f"Downloaded {lvl}.json: {cnt} entries [{status}], {len(data)} bytes ({rel})")
+        manifest["openjlpt"]["files"][f"vocab/{lvl}.json"] = info
+        manifest["openjlpt"]["counts"][lvl] = cnt
+        print(f"[OpenJLPT] vocab/{lvl}.json: {cnt} entries (expected {EXPECTED_COUNTS[lvl]}), cached={info['cached']}")
 
-        if lvl == "n5" and items:
-            print("Sample N5 keys:", sorted(items[0].keys()) if isinstance(items[0], dict) else type(items[0]))
+        # Kanji N5-N1
+        k_url = f"{BASE_RAW}/data/json/kanji/{lvl}.json"
+        k_dest = kanji_dir / f"{lvl}.json"
+        k_info = download_to(k_url, k_dest, args.force, timeout=60)
+        manifest["openjlpt"]["files"][f"kanji/{lvl}.json"] = k_info
+        print(f"[OpenJLPT] kanji/{lvl}.json: {k_info['bytes']:,} bytes (cached={k_info['cached']})")
 
-    manifest["total"] = total
-    # Record structural coverage stats
-    with_jmdict = 0
-    with_examples = 0
-    for lvl in ["n5", "n4", "n3", "n2", "n1"]:
-        parsed = json.loads((out_dir / f"{lvl}.json").read_text(encoding="utf-8"))
-        items = parsed if isinstance(parsed, list) else next(
-            (parsed[k] for k in ("words", "entries", "vocab", "data", "items") if isinstance(parsed.get(k), list)),
-            [],
-        )
-        for it in items:
-            if isinstance(it, dict):
-                if it.get("jmdict_id") or it.get("jmdictId") or it.get("jmdict"):
-                    with_jmdict += 1
-                exs = it.get("examples") or it.get("example_sentences") or it.get("sentences")
-                if exs:
-                    with_examples += 1
-    manifest["coverage"] = {
-        "withJmdictId": with_jmdict,
-        "withExamples": with_examples,
-    }
+    manifest["openjlpt"]["total"] = total
 
-    manifest_path = root / "data" / "raw" / "ja" / "source_manifest.json"
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    print(f"Total entries: {total} (withJmdictId={with_jmdict}, withExamples={with_examples})")
+    # 2. Tatoeba bulk exports
+    if not args.skip_tatoeba:
+        for fname, url in TATOEBA_FILES.items():
+            dest = tat_dir / fname
+            info = download_to(url, dest, args.force, timeout=120)
+            manifest["tatoeba"]["files"][fname] = info
+            print(f"[Tatoeba] {fname}: {info['bytes']:,} bytes (cached={info['cached']})")
+
+    # 3. Kaikki.org Chinese Wiktionary dumps
+    if not args.skip_kaikki:
+        for fname, url in KAIKKI_FILES.items():
+            dest = kai_dir / fname
+            info = download_to(url, dest, args.force, timeout=300)
+            manifest["kaikki"]["files"][fname] = info
+            print(f"[Kaikki] {fname}: {info['bytes']:,} bytes (cached={info['cached']})")
+
+    manifest_path = raw_dir / "source_manifest.json"
+    manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {manifest_path.relative_to(root)}")
 
 

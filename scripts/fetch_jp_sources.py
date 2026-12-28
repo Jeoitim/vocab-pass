@@ -35,6 +35,8 @@ EXPECTED_COUNTS = {
 
 TATOEBA_FILES = {
     "jpn-cmn_links.tsv.bz2": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn-cmn_links.tsv.bz2",
+    "jpn-eng_links.tsv.bz2": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn-eng_links.tsv.bz2",
+    "eng-cmn_links.tsv.bz2": "https://downloads.tatoeba.org/exports/per_language/eng/eng-cmn_links.tsv.bz2",
     "jpn_sentences_detailed.tsv.bz2": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_detailed.tsv.bz2",
     "cmn_sentences.tsv.bz2": "https://downloads.tatoeba.org/exports/per_language/cmn/cmn_sentences.tsv.bz2",
     "jpn_sentences_with_audio.tsv.bz2": "https://downloads.tatoeba.org/exports/per_language/jpn/jpn_sentences_with_audio.tsv.bz2",

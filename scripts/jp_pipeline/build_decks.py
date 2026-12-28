@@ -112,15 +112,17 @@ def pick_kaikki_glosses(w: str, r: str, by_wr, by_w, by_r=None):
 
 
 def pick_tatoeba_example(rec: dict, tat: dict):
-    """Find best verified Tatoeba jpn-cmn sentence matching this word safely."""
+    """Find best verified Tatoeba jpn-cmn (or 2-hop jpn-eng-cmn) sentence matching this word safely."""
     w = (rec.get("word") or "").strip()
     r = (rec.get("reading") or "").strip()
+    pos_tags = [str(p).lower() for p in (rec.get("pos") or [])]
     jpn_cmn = tat["jpn_cmn"]
+    jpn_cmn_indirect = tat.get("jpn_cmn_indirect") or {}
     jpn_sents = tat["jpn_sents"]
     cmn_sents = tat["cmn_sents"]
     jpn_audio = tat["jpn_audio"]
 
-    # 1. First try OpenJLPT's pre-selected tatoeba_ids (exact reading match already vetted by OpenJLPT)
+    # 1. OpenJLPT pre-selected tatoeba_ids: direct jpn-cmn first
     for ex in rec.get("examples") or []:
         tid = ex.get("tatoeba_id")
         if tid and tid in jpn_cmn:
@@ -139,25 +141,55 @@ def pick_tatoeba_example(rec: dict, tat: dict):
                     "license": "CC BY 2.0 FR",
                 }, jpn_audio.get(tid)
 
-    # 2. Guard homographs: don't blindly substring-match ambiguous kanji in Tatoeba corpus!
+    # 2. OpenJLPT pre-selected tatoeba_ids: verified 2-hop jpn-eng-cmn
+    for ex in rec.get("examples") or []:
+        tid = ex.get("tatoeba_id")
+        if tid and tid in jpn_cmn_indirect:
+            cids = jpn_cmn_indirect[tid]
+            zh = next((cmn_sents[c] for c in cids if c in cmn_sents), None)
+            if zh:
+                ja = ex.get("ja") or jpn_sents.get(tid) or ""
+                furi = ex.get("furigana") or ""
+                return {
+                    "ja": ja,
+                    "jaRead": build_ja_read(ja, furi),
+                    "ruby": furi or ja,
+                    "zh": zh,
+                    "tatoebaId": tid,
+                    "src": "tatoeba-indirect",
+                    "license": "CC BY 2.0 FR",
+                }, jpn_audio.get(tid)
+
+    # 3. Guard homographs: don't blindly substring-match ambiguous kanji in Tatoeba corpus!
     if w in HOMOGRAPH_WORDS:
         return None, None
 
-    # 3. Search Tatoeba jpn-cmn corpus by headword (or reading if kana word)
-    needle = w if len(w) >= 2 else (r if len(r) >= 2 else w)
-    if len(needle) < 2:
-        return None, None
-    for jid, ja, zh, has_aud in tat["searchable"]:
-        if needle in ja:
-            return {
-                "ja": ja,
-                "jaRead": ja,
-                "ruby": ja,
-                "zh": zh,
-                "tatoebaId": jid,
-                "src": "tatoeba-matched",
-                "license": "CC BY 2.0 FR",
-            }, jpn_audio.get(jid)
+    # 4. Search Tatoeba corpus by exact headword (len>=2) first, then safe kanji verb/adj stem (len>=2)
+    needles = []
+    if len(w) >= 2:
+        needles.append(w)
+    elif len(r) >= 2:
+        needles.append(r)
+    is_verb_or_adj = any(t.startswith("v5") or t.startswith("v1") or t in ("adj-i", "adj-ix") for t in pos_tags)
+    if is_verb_or_adj and len(w) >= 3:
+        stem = w[:-1]
+        if len(stem) >= 2 and stem not in needles:
+            needles.append(stem)
+
+    for needle in needles:
+        for row in tat["searchable"]:
+            jid, ja, zh = row[0], row[1], row[2]
+            is_direct = row[4] if len(row) > 4 else True
+            if needle in ja:
+                return {
+                    "ja": ja,
+                    "jaRead": ja,
+                    "ruby": ja,
+                    "zh": zh,
+                    "tatoebaId": jid,
+                    "src": "tatoeba-matched" if is_direct else "tatoeba-indirect",
+                    "license": "CC BY 2.0 FR",
+                }, jpn_audio.get(jid)
     return None, None
 
 
@@ -269,7 +301,7 @@ def main():
 
     print("Loading registries & open sources...")
     reg = load_registry()
-    overrides = load_curated_overrides()
+    overrides = load_curated_overrides(levels)
     kanji_map = load_openjlpt_kanji()
     by_wr, by_w = load_kaikki_index()
     # Build reading index for unambiguous kana/alt-kanji lookups
@@ -490,6 +522,18 @@ def main():
             except Exception:
                 pass
     existing_audio.update(audio_manifest)
+    # Merge verified Wikimedia Commons WaniKani/Tofugu CC BY-SA 4.0 human word pronunciations
+    wm_fp = ROOT / "data" / "ja" / "wikimedia_audio_verified.json"
+    if wm_fp.exists():
+        try:
+            wm_data = json.loads(wm_fp.read_text(encoding="utf-8"))
+            wm_items = wm_data.get("items") if isinstance(wm_data, dict) else {}
+            if isinstance(wm_items, dict):
+                for k, v in wm_items.items():
+                    if isinstance(v, dict) and v.get("verified") and v.get("url"):
+                        existing_audio[k] = v
+        except Exception as e:
+            print(f"[warn] Failed to merge wikimedia_audio_verified.json: {e}")
     aud_js.write_text(
         "if(window.VocabAudio)window.VocabAudio.registerAudioManifest(\"ja\","
         + json.dumps(existing_audio, ensure_ascii=False, separators=(",", ":"))

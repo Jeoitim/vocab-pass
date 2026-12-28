@@ -26,11 +26,12 @@ const TRAD_RE = /[國學語書買賣說長門開關間時間車馬鳥魚龍東�
 const checkLevels = process.argv.slice(2).length ? process.argv.slice(2) : ['n5', 'n4'];
 const globalSeen = new Map();
 
+const EXPECTED_MIN = { n5: 674, n4: 630, n3: 1658, n2: 1776, n1: 3070 };
 for (const lvl of checkLevels) {
   const id = `jlpt-${lvl}`;
   const shard = loadShard(id);
   const words = (shard && shard.words) || [];
-  const expectedMin = lvl === 'n5' ? 674 : lvl === 'n4' ? 630 : 1;
+  const expectedMin = EXPECTED_MIN[lvl] || 1;
 
   assert(shard && shard.lang === 'ja' && shard.dataVersion === 3, `${id} 为 v3 日语分片`);
   assert(words.length >= expectedMin, `${id} 词条数量达标: ${words.length} >= ${expectedMin}`);

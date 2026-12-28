@@ -1,0 +1,1269 @@
+{
+  "schemaVersion": 1,
+  "lang": "ja",
+  "level": "n3",
+  "description": "Curated Simplified Chinese glosses for JLPT N3 batch A (items 0..125, preserving Tatoeba examples).",
+  "license": "CC BY-SA 4.0",
+  "items": [
+    {
+      "w": "あいにく",
+      "r": "あいにく",
+      "m": "不巧；遗憾的是；可惜",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "明ける",
+      "r": "あける",
+      "m": "天亮；破晓；结束（如新年、梅雨）",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "与える",
+      "r": "あたえる",
+      "m": "给予；赋予；授予",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "あちこち",
+      "r": "あちこち",
+      "m": "到处；各处；这边那边",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "油",
+      "r": "あぶら",
+      "m": "油；油脂",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "誤り",
+      "r": "あやまり",
+      "m": "错误；过错；失误",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "粗",
+      "r": "あら",
+      "m": "缺点；毛病；瑕疵",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "嵐",
+      "r": "あらし",
+      "m": "暴风雨；风暴",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "現れ",
+      "r": "あらわれ",
+      "m": "表现；体现",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "或",
+      "r": "ある",
+      "m": "某；某个",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "案",
+      "r": "あん",
+      "m": "方案；提案；草案",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "あんなに",
+      "r": "あんなに",
+      "m": "那么；那样地；到那种程度",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "あんまり",
+      "r": "あんまり",
+      "m": "不太；不怎么；过于",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "いえ",
+      "r": "いえ",
+      "m": "不；不是",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "行き",
+      "r": "いき",
+      "m": "去程；往；开往",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "いたずら",
+      "r": "いたずら",
+      "m": "恶作剧；淘气；捣蛋",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "いち",
+      "r": "いち",
+      "m": "集市；市场",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "否",
+      "r": "いや",
+      "m": "不；不是；反对",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "祝い",
+      "r": "いわい",
+      "m": "庆祝；祝贺；庆典",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "いわゆる",
+      "r": "いわゆる",
+      "m": "所谓的",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "兎",
+      "r": "うさぎ",
+      "m": "兔子",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "牛",
+      "r": "うし",
+      "m": "牛",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "うなる",
+      "r": "うなる",
+      "m": "呻吟；低吼；赞叹",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "馬",
+      "r": "うま",
+      "m": "马；龙马（将棋）",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "運",
+      "r": "うん",
+      "m": "运气；命运",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "描く",
+      "r": "えがく",
+      "m": "画；描绘；素描",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "得る",
+      "r": "える",
+      "m": "获得；得到；赢得",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "老い",
+      "r": "おい",
+      "m": "衰老；老年；老人",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "王",
+      "r": "おう",
+      "m": "国王；君主；王",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "横断",
+      "r": "おうだん",
+      "m": "横穿；横渡；横贯",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "オーバー",
+      "r": "オーバー",
+      "m": "大衣；外套；超出；夸张",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "丘",
+      "r": "おか",
+      "m": "小山；山丘；丘陵",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "沖",
+      "r": "おき",
+      "m": "近海；外海；海面远处",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "奥",
+      "r": "おく",
+      "m": "里面；深处；内部",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "おそらく",
+      "r": "おそらく",
+      "m": "恐怕；大概；也许",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "恐れる",
+      "r": "おそれる",
+      "m": "害怕；畏惧；担心",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "お互い",
+      "r": "おたがい",
+      "m": "彼此；互相；双方",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "溺れる",
+      "r": "おぼれる",
+      "m": "溺水；淹死；沉溺",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "泳ぎ",
+      "r": "およぎ",
+      "m": "游泳",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "居る",
+      "r": "おる",
+      "m": "在；存在（自谦或郑重）；正在",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "課",
+      "r": "か",
+      "m": "课（量词）；科；部门",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "害",
+      "r": "がい",
+      "m": "危害；损害；害处",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "替える",
+      "r": "かえる",
+      "m": "更换；交换；替换",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "香り",
+      "r": "かおり",
+      "m": "香气；香味；芳香",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "確実",
+      "r": "かくじつ",
+      "m": "确实；可靠；确切",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "陰",
+      "r": "かげ",
+      "m": "阴影；背阴处；背后；暗地里",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "影",
+      "r": "かげ",
+      "m": "影子；倒影；身影",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "籠",
+      "r": "かご",
+      "m": "篮子；笼子",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "肩",
+      "r": "かた",
+      "m": "肩膀；肩",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "方々",
+      "r": "かたがた",
+      "m": "各位；诸位；到处；各方",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "学期",
+      "r": "がっき",
+      "m": "学期",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "かなり",
+      "r": "かなり",
+      "m": "相当；颇；很",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "株",
+      "r": "かぶ",
+      "m": "股票；股份；树桩；株（量词）",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "かもしれない",
+      "r": "かもしれない",
+      "m": "也许；可能；说不定",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "河",
+      "r": "かわ",
+      "m": "河；河流",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "皮",
+      "r": "かわ",
+      "m": "皮；果皮；兽皮；皮革",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "かわいそう",
+      "r": "かわいそう",
+      "m": "可怜；令人同情",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "かわいらしい",
+      "r": "かわいらしい",
+      "m": "可爱；讨人喜欢",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "勘",
+      "r": "かん",
+      "m": "直觉；感觉；第六感",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "缶",
+      "r": "かん",
+      "m": "罐；罐头；听（量词）",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "機械",
+      "r": "きかい",
+      "m": "机器；机械；装置",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "岸",
+      "r": "きし",
+      "m": "岸；河岸；海岸",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "傷",
+      "r": "きず",
+      "m": "伤口；伤痕；划痕；瑕疵",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "救助",
+      "r": "きゅうじょ",
+      "m": "救助；救援；营救",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "嫌う",
+      "r": "きらう",
+      "m": "讨厌；厌恶；嫌弃",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "霧",
+      "r": "きり",
+      "m": "雾；薄雾",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "記録",
+      "r": "きろく",
+      "m": "记录；记载；纪录",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "鎖",
+      "r": "くさり",
+      "m": "链条；锁链",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "癖",
+      "r": "くせ",
+      "m": "习惯；癖好；毛病；特点",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "位",
+      "r": "くらい",
+      "m": "地位；等级；品级；大约",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "暮れ",
+      "r": "くれ",
+      "m": "年末；岁末；黄昏；傍晚",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "訓",
+      "r": "くん",
+      "m": "训读；训诫",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "軍",
+      "r": "ぐん",
+      "m": "军队；军团；队伍",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "煙",
+      "r": "けむり",
+      "m": "烟；烟雾",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "券",
+      "r": "けん",
+      "m": "票；券；礼券；证券",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "恋",
+      "r": "こい",
+      "m": "恋爱；恋情；爱情",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "幸運",
+      "r": "こううん",
+      "m": "好运；幸运",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "光景",
+      "r": "こうけい",
+      "m": "景象；情景；光景",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "交際",
+      "r": "こうさい",
+      "m": "交往；交际；恋爱交往",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "工場",
+      "r": "こうば",
+      "m": "工厂；作坊；车间",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "国境",
+      "r": "こっきょう",
+      "m": "国境；国界；边境",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "諺",
+      "r": "ことわざ",
+      "m": "谚语；格言；俗语",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "粉",
+      "r": "こな",
+      "m": "粉；粉末；面粉",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "これら",
+      "r": "これら",
+      "m": "这些",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "頃",
+      "r": "ころ",
+      "m": "时候；左右；大约",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "こんなに",
+      "r": "こんなに",
+      "m": "这么；如此；这样地",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "際",
+      "r": "さい",
+      "m": "之际；时候；场合",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "境",
+      "r": "さかい",
+      "m": "边界；界限；境界",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "昨",
+      "r": "さく",
+      "m": "去年；昨天（接头词）",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "酒",
+      "r": "さけ",
+      "m": "酒；日本酒；清酒",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "誘う",
+      "r": "さそう",
+      "m": "邀请；约；诱惑；引起",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "様々",
+      "r": "さまざま",
+      "m": "各种各样；形形色色",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "皿",
+      "r": "さら",
+      "m": "盘子；碟子",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "参加",
+      "r": "さんか",
+      "m": "参加；参与",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "詩",
+      "r": "し",
+      "m": "诗；诗歌",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "ジーンズ",
+      "r": "ジーンズ",
+      "m": "牛仔裤",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "直に",
+      "r": "じかに",
+      "m": "直接；亲自；马上",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "直",
+      "r": "じき",
+      "m": "马上；不久；即将",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "次第",
+      "r": "しだい",
+      "m": "顺序；情况；取决于；一……就",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "事態",
+      "r": "じたい",
+      "m": "事态；局面；状况",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "したがって",
+      "r": "したがって",
+      "m": "因此；所以；因而",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "質",
+      "r": "しつ",
+      "m": "质量；品质；性质",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "実現",
+      "r": "じつげん",
+      "m": "实现；达成",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "品",
+      "r": "しな",
+      "m": "物品；商品；货品",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "支払",
+      "r": "しはらい",
+      "m": "支付；付款；结账",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "週",
+      "r": "しゅう",
+      "m": "周；星期",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "賞",
+      "r": "しょう",
+      "m": "奖；奖项；奖励",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "少々",
+      "r": "しょうしょう",
+      "m": "稍微；一点；稍等",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "衝突",
+      "r": "しょうとつ",
+      "m": "碰撞；冲突；矛盾",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "徐々に",
+      "r": "じょじょに",
+      "m": "逐渐；慢慢地；一步步",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "印",
+      "r": "しるし",
+      "m": "记号；标志；象征；证据",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "城",
+      "r": "しろ",
+      "m": "城堡；城池",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "身長",
+      "r": "しんちょう",
+      "m": "身高",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "図",
+      "r": "ず",
+      "m": "图；图表；图形",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "すてき",
+      "r": "すてき",
+      "m": "极好；出色；漂亮；迷人",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "済ませる",
+      "r": "すませる",
+      "m": "做完；办妥；解决",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "せい",
+      "r": "せい",
+      "m": "原因；缘故（多指坏结果）",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "性",
+      "r": "せい",
+      "m": "性别；性",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "正",
+      "r": "せい",
+      "m": "正；正确；真",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "背",
+      "r": "せい",
+      "m": "身高；个子",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "税",
+      "r": "ぜい",
+      "m": "税；税金",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "咳",
+      "r": "せき",
+      "m": "咳嗽",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "積極的",
+      "r": "せっきょくてき",
+      "m": "积极的；主动的",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "象",
+      "r": "ぞう",
+      "m": "大象",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "底",
+      "r": "そこ",
+      "m": "底部；底；鞋底",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    },
+    {
+      "w": "袖",
+      "r": "そで",
+      "m": "袖子",
+      "source": {
+        "headword": "OpenJLPT+JMdict",
+        "gloss": "curated-zh"
+      },
+      "reviewStatus": "reviewed"
+    }
+  ]
+}

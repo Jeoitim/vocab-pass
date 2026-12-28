@@ -2,10 +2,13 @@
 """Data loaders for OpenJLPT, Kaikki Chinese Wiktionary, Tatoeba, and curated overrides."""
 import bz2
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
 
 from .normalize import clean_zh_gloss, kata_to_hira, to_simplified
+
+LEADING_READING_BRACKET_RE = re.compile(r"^【([\u3040-\u30ff・ー\s]{1,24})】\s*")
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 RAW_JA = ROOT / "data" / "raw" / "ja"
@@ -73,16 +76,25 @@ def load_kaikki_index():
                 if not word:
                     continue
                 glosses = []
+                extracted_readings = set()
                 for sense in obj.get("senses") or []:
                     for g in sense.get("glosses") or []:
-                        cg = clean_zh_gloss(g)
+                        raw_g = (g or "").strip()
+                        # Recover valid reading-tagged glosses such as "【いのち】生命，一生，壽命，命運。"
+                        m_rb = LEADING_READING_BRACKET_RE.match(raw_g)
+                        if m_rb:
+                            r_tok = re.split(r"[・\s]+", m_rb.group(1).strip())[0]
+                            if r_tok and all(("\u3040" <= ch <= "\u309f") or ("\u30a0" <= ch <= "\u30ff") or ch == "ー" for ch in r_tok):
+                                extracted_readings.add(kata_to_hira(r_tok))
+                            raw_g = raw_g[m_rb.end():].strip()
+                        cg = clean_zh_gloss(raw_g)
                         if cg and cg not in glosses:
                             glosses.append(cg)
                 if not glosses:
                     continue
                 pos = (obj.get("pos") or "").strip()
                 # Extract readings from forms/sounds if present
-                readings = set()
+                readings = set(extracted_readings)
                 for fm in obj.get("forms") or []:
                     tags = fm.get("tags") or []
                     if any(t in ("hiragana", "katakana", "kana", "transliteration") for t in tags):
@@ -104,6 +116,7 @@ def load_tatoeba():
     """Load Tatoeba jpn-cmn links, jpn sentences, cmn sentences, and open-licensed audio."""
     tat_dir = RAW_JA / "tatoeba"
     jpn_cmn = defaultdict(list)
+    jpn_cmn_indirect = defaultdict(list)
     jpn_sents = {}
     cmn_sents = {}
     jpn_audio = {}
@@ -119,7 +132,39 @@ def load_tatoeba():
                     except ValueError:
                         continue
 
-    needed_cmn = {cid for cids in jpn_cmn.values() for cid in cids}
+    # Optional 2-hop Tatoeba links: jpn -> eng -> cmn (strictly verified ID chain)
+    eng_cmn = defaultdict(list)
+    ec_fp = tat_dir / "eng-cmn_links.tsv.bz2"
+    if ec_fp.exists():
+        with bz2.open(ec_fp, "rt", encoding="utf-8") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) >= 2:
+                    try:
+                        eng_cmn[int(parts[0])].append(int(parts[1]))
+                    except ValueError:
+                        continue
+
+    je_fp = tat_dir / "jpn-eng_links.tsv.bz2"
+    if je_fp.exists() and eng_cmn:
+        with bz2.open(je_fp, "rt", encoding="utf-8") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) >= 2:
+                    try:
+                        jid, eid = int(parts[0]), int(parts[1])
+                    except ValueError:
+                        continue
+                    if jid in jpn_cmn or eid not in eng_cmn:
+                        continue
+                    cids = eng_cmn[eid]
+                    if cids:
+                        if len(jpn_cmn_indirect[jid]) < 2:
+                            jpn_cmn_indirect[jid].extend(cids[:2])
+
+    needed_cmn = {cid for cids in jpn_cmn.values() for cid in cids} | {
+        cid for cids in jpn_cmn_indirect.values() for cid in cids
+    }
 
     cmn_fp = tat_dir / "cmn_sentences.tsv.bz2"
     if cmn_fp.exists():
@@ -134,7 +179,7 @@ def load_tatoeba():
                     if sid in needed_cmn:
                         cmn_sents[sid] = to_simplified(parts[2].strip())
 
-    # Only keep jpn sentences that actually have a Chinese translation link
+    # Only keep jpn sentences that actually have a direct or 2-hop Chinese translation link
     jpn_fp = tat_dir / "jpn_sentences_detailed.tsv.bz2"
     if jpn_fp.exists():
         with bz2.open(jpn_fp, "rt", encoding="utf-8") as f:
@@ -145,7 +190,7 @@ def load_tatoeba():
                         sid = int(parts[0])
                     except ValueError:
                         continue
-                    if sid in jpn_cmn:
+                    if sid in jpn_cmn or sid in jpn_cmn_indirect:
                         jpn_sents[sid] = parts[2].strip()
 
     # Load audio metadata with STRICT open-license check
@@ -174,21 +219,23 @@ def load_tatoeba():
                         "attributionUrl": parts[4].strip() if len(parts) > 4 else "",
                     }
 
-    # Build quick substring search list of short, clean jpn-cmn pairs
+    # Build quick substring search list of short, clean jpn-cmn pairs (direct + 2-hop)
     searchable = []
-    for jid, cids in jpn_cmn.items():
-        ja = jpn_sents.get(jid)
-        if not ja or not (5 <= len(ja) <= 36):
-            continue
-        zh = next((cmn_sents[c] for c in cids if c in cmn_sents), None)
-        if not zh:
-            continue
-        searchable.append((jid, ja, zh, jid in jpn_audio))
-    # Prefer sentences with open-licensed audio, then shorter learner-friendly length
-    searchable.sort(key=lambda x: (0 if x[3] else 1, abs(len(x[1]) - 16)))
+    for src_map, is_direct in ((jpn_cmn, True), (jpn_cmn_indirect, False)):
+        for jid, cids in src_map.items():
+            ja = jpn_sents.get(jid)
+            if not ja or not (5 <= len(ja) <= 48):
+                continue
+            zh = next((cmn_sents[c] for c in cids if c in cmn_sents), None)
+            if not zh:
+                continue
+            searchable.append((jid, ja, zh, jid in jpn_audio, is_direct))
+    # Prefer open-licensed audio, then direct jpn-cmn links, then concise learner-friendly length
+    searchable.sort(key=lambda x: (0 if x[3] else 1, 0 if x[4] else 1, abs(len(x[1]) - 18)))
 
     return {
         "jpn_cmn": jpn_cmn,
+        "jpn_cmn_indirect": jpn_cmn_indirect,
         "jpn_sents": jpn_sents,
         "cmn_sents": cmn_sents,
         "jpn_audio": jpn_audio,
@@ -196,8 +243,8 @@ def load_tatoeba():
     }
 
 
-def load_curated_overrides():
-    """Load sample_100.json + all data/ja/overrides/*.json keyed by (w, r)."""
+def load_curated_overrides(levels=None):
+    """Load sample_100.json + matching data/ja/overrides/*.json keyed by (w, r)."""
     out = {}
     sample_fp = ROOT / "data" / "ja" / "sample_100.json"
     if sample_fp.exists():
@@ -205,8 +252,13 @@ def load_curated_overrides():
         for it in data.get("items") or []:
             out[(it["w"], it["r"])] = dict(it)
 
+    allowed = {l.lower() for l in levels} if levels else None
     if OVERRIDES_DIR.exists():
         for fp in sorted(OVERRIDES_DIR.glob("*.json")):
+            if allowed and any(fp.name.lower().startswith(p + "_") for p in ("n5", "n4", "n3", "n2", "n1")):
+                lvl_prefix = fp.name.lower().split("_", 1)[0]
+                if lvl_prefix not in allowed:
+                    continue
             data = json.loads(fp.read_text(encoding="utf-8"))
             items = data.get("items") if isinstance(data, dict) else data
             for it in (items or []):

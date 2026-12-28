@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-- **当前阶段**：P2 完成，准备进入 P3
+- **当前阶段**：P3 完成，准备进入 P4
 - **开发分支**：`feat/japanese-jlpt`（基线提交 `45c8265`，未修改 `main`）
 - **最近更新**：2026-12-29
 
@@ -13,7 +13,7 @@
 | P0 工程检查与数据准备 | 已完成 | `146d6cb` | 冻结英语 v2 映射、修复 `deck_switch.js`、固定 OpenJLPT 快照、构建 114 条日语试验词库 |
 | P1 稳定词条身份与本地数据隔离 | 已完成 | `b5a9aa8` | 稳定 `(lang, itemId)`、v3 分片注册表、分语言 localStorage/IDB、切换事务、v2→v3 安全迁移 |
 | P2 后端同步与备份系统 | 已完成 | `7abaa8c` | `progress_v3`、`/api/sync-v3/{lang}`、`b16` 32 位编码、分语言 JSON/WebDAV、本地 SQLite/D1 全场景集成测试 |
-| P3 日语 UI、发音与学习体验 | 待开始 | — | 语言标签、日语短语境卡、构词/用法折叠、FSRS 适配、多语言发音与百词试学 |
+| P3 日语 UI、发音与学习体验 | 已完成 | `1fd262e` / `7ff9635` / `4fd545d` / 待本提交回填 | 语言标签、日语短语境卡、构词/用法折叠、FSRS 适配、多语言发音与 114 词试学通过 |
 | P4 完整 N5、N4 词库生产 | 待开始 | — | OpenJLPT + JMdict + Tatoeba + 开源中文释义流水线，完成 N5 (674) 与 N4 (630) |
 | P5 完整 N3、N2、N1 词库与最终验收 | 待开始 | — | 完成 N3 (1658)、N2 (1776)、N1 (3070)，数据质量审计、浏览器验收、构建优化与文档收尾 |
 
@@ -41,6 +41,15 @@
 5. **测试验证（11/11 全部通过）**：
    - `run2.js`, `painless_fsrs.js`, `sync_and_theme.js`（升级至 `/api/sync-v3/en` 与 `b16`）, `deck_switch.js`, `exam_tags.js`, `single.js`, `p0_baseline.js`, `ja_sample_baseline.js`, `language_isolation.js`, `migration.js`, `sync_v3_d1_integration.mjs`（32/32 真实 SQLite/D1 场景全绿）。
 
+## P3 已完成事项（4 个独立提交）
+
+1. **`1fd262e` 语言标签与日语界面整合**：`openDeckPicker()` 增加 `[英语][日语]` 可访问标签（独立预览状态、取消不改状态、未载入显示「待载入」、N5 隐藏范围开关、N4–N1 支持本级/累计去重）；首页、词表（含平片假名互通检索）、导出（含假名/级别/来源许可）、设置与来源说明全部适配日语并保持英语体验与零技术术语。
+2. **`7ff9635` 日语读音与语境学习卡**：卡片正面独立显示短语境、`[看读音]`、`[听发音]`（纯假名隐藏重复看读音）；安全 `{漢字|かんじ}` 振假名渲染；主释义与搭配、例句 `[听例句]`、可折叠其他义项 / 自他动词对照（支持跳转）/ 构词与用法 / 数据来源与许可。
+3. **`4fd545d` 日语无痛模式与 FSRS 适配**：`inferJapanesePainlessRating` 独立于英语；看读音记 `weakReading` 不误判词义遗忘；展开构词/自他/来源折叠区与播放音频自动暂停计时；听音题播放不降级；新词首次滑过禁止直接判为熟悉；`weakReading` 完整通过 `b16` 同步往返。
+4. **多语言发音与回退（`www/audio.js`）**：优先级为已核验真人录音 → 已核验预生成音频 → 本地匹配语言语音（`localService`）→ 用户启用的在线语音（离线禁用）→ 假名回退提示；严禁使用英语/中文声音冒充日语；单词朗读强制使用核定假名，例句使用 `jaRead`；监听 `voiceschanged`；切卡/切语言/关弹窗立即中止旧音频。`build_single.py` 支持 `--include-decks`，默认将日语试学分片内联进 `dist/VocabPass.html`（17.90 MB）。
+5. **修复累积范围 bug**：`buildDeckSet()` 在 `ja` 累计模式下按 `DECKS_CUMULATIVE_JA(curDeck)` 接受所有前级词条，修复 `jlpt-n4`/`n1` 累计模式下首页与词表漏掉前级词条的问题。
+6. **测试验证（12/12 全部通过）**：`run2.js`, `painless_fsrs.js`, `sync_and_theme.js`, `deck_switch.js`, `exam_tags.js`, `single.js`（含离线切换日语）, `p0_baseline.js`, `ja_sample_baseline.js`, `language_isolation.js`, `migration.js`, `sync_v3_d1_integration.mjs`, `ja_learning_and_audio.js`（34/34）。
+
 ## 下一步工作
 
-进入 **P3：日语 UI、发音与学习体验**。
+进入 **P4：完整 N5、N4 词库生产**。

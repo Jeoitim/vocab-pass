@@ -4,6 +4,7 @@ const {JSDOM}=require('jsdom');
 const fakeIDB=require('fake-indexeddb');
 const html=fs.readFileSync('www/index.html','utf8')
   .replace('<script src="data.js"></script>','')
+  .replace('<script src="audio.js"></script>','')
   .replace('<script src="app.js"></script>','');
 let fails=0;
 const t=(c,m)=>{ if(!c){console.error('✗',m);fails++;} else console.log('✓',m); };
@@ -32,6 +33,7 @@ w.document.createElement=function(tag){
   return el;
 };
 w.eval(fs.readFileSync('www/data.js','utf8'));
+w.eval(fs.readFileSync('www/audio.js','utf8'));
 w.eval(fs.readFileSync('www/app.js','utf8'));
 
 (async()=>{
@@ -103,6 +105,40 @@ w.eval(fs.readFileSync('www/app.js','utf8'));
   const ls2=JSON.parse(w.localStorage.getItem('kv.state.v3.en'));
   t(ls2.marks[abandonId]===1,'切换回考研后同词 abandon 进度跨词库继承');
   t(w.__VP_TEST__.getWordById(dueIdInKaoyan).w==='due' && !ls2.marks[dueIdInKaoyan],'位置 0 的 due 未被误标（解决 v2 下标冲突）');
+
+  // P3 语言标签预览、取消不改状态、日语 N5 隐藏范围开关、N4 累计去重、失败回退、重开记忆
+  $('#deck-pill').click();
+  await new Promise(r=>setTimeout(r,40));
+  const jaTab=w.document.querySelector('#deck-sheet .lang-tab[data-lang="ja"]');
+  t(!!jaTab,'弹窗存在 [日语] 标签');
+  jaTab.click();
+  await new Promise(r=>setTimeout(r,30));
+  const jaItems=[...w.document.querySelectorAll('#deck-sheet .deck-item')];
+  t(jaItems.length===5,'日语标签展示 5 个 JLPT 级别');
+  t(jaItems[0].textContent.includes('待载入'),'未加载日语词库显示「待载入」');
+  t(w.document.querySelector('#deck-sheet .ja-scope-bar').hidden,'N5 下隐藏本级/累计范围开关');
+  w.document.querySelector('#deck-sheet .modal-close').click();
+  t($('#deck-name').textContent==='考研英语' && w.__VP_TEST__.getActiveLang()==='en','取消预览后原词库和语言完全不变');
+
+  $('#deck-pill').click();
+  w.document.querySelector('#deck-sheet .lang-tab[data-lang="ja"]').click();
+  w.document.querySelector('#deck-sheet .deck-item[data-id="jlpt-n5"]').click();
+  await new Promise(r=>setTimeout(r,200));
+  t(w.__VP_TEST__.getActiveLang()==='ja' && $('#deck-name').textContent==='JLPT N5','成功切换到日语 JLPT N5');
+
+  await w.__VP_TEST__.switchContext('ja','jlpt-n4',{scope:'cumulative',silent:true});
+  t(w.__VP_TEST__.getWords().length===50 && $('#home-total').textContent.trim()==='/ 50','N4 累计范围去重合并 N5(26)+N4(24)=50 词且首页主分母准确显示 / 50');
+  t(w.__VP_TEST__.getState('ja').settings.deck==='jlpt-n4' && w.__VP_TEST__.getState('ja').settings.scope==='cumulative',
+    '记忆日语上次所选词库与累计范围');
+
+  $('#deck-pill').click();
+  t(w.document.querySelector('#deck-sheet .lang-tab[data-lang="ja"]').getAttribute('aria-selected')==='true',
+    '重新打开弹窗默认选中当前语言（日语）');
+  t(!w.document.querySelector('#deck-sheet .ja-scope-bar').hidden,'N4 下显示本级/累计范围开关');
+  w.document.querySelector('#deck-sheet .modal-close').click();
+
+  const failOk=await w.__VP_TEST__.switchContext('ja','missing-deck',{silent:true});
+  t(failOk===false && w.__VP_TEST__.getCurrentDeck()==='jlpt-n4','词库加载失败时留在原词库');
 
   console.log(fails?`\n${fails} 项失败`:'\n全部通过');
   process.exit(fails?1:0);

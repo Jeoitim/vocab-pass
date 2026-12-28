@@ -105,8 +105,11 @@
     baseSet = new Set();
     derivSet = new Set();
     baseToDerivs = new Map();
+    const allowedDecks = (activeLang === 'ja' && langStates.ja.settings.scope === 'cumulative')
+      ? new Set(DECKS_CUMULATIVE_JA(curDeck))
+      : null;
     for (const [id, x] of byId.entries()) {
-      if (x.d && x.d !== curDeck) continue;
+      if (x.d && (allowedDecks ? !allowedDecks.has(x.d) : x.d !== curDeck)) continue;
       deckSet.add(id);
       if (x.k === 'b' || !x.k) baseSet.add(id); else derivSet.add(id);
     }
@@ -1370,7 +1373,8 @@
     if (!x) { go('home'); return; }
     const card = $('#card');
     closeCardMenu();
-    card.classList.remove('revealed', 'swiping', 'dissolving');
+    if (window.VocabAudio) window.VocabAudio.stop();
+    $('#card').classList.remove('revealed', 'swiping', 'dissolving');
     card.style.transform = '';
     card.style.opacity = '';
     document.getElementById('card-detail').hidden = true;
@@ -2259,48 +2263,86 @@
     }
   });
 
-  /* ---------------- 发音 ---------------- */
-  let voices = [];
-  function loadVoices() {
-    try { voices = window.speechSynthesis ? speechSynthesis.getVoices() : []; } catch (e) { voices = []; }
+  /* ---------------- 发音（委托 VocabAudio 多语言模块，支持核验录音与严格语言回退） ---------------- */
+  function populateJaVoices() {
+    const selEl = $('#set-ja-voice');
+    if (!selEl) return;
+    const list = window.VocabAudio ? window.VocabAudio.getVoices('ja') : [];
+    const cur = D.jaVoiceName || '';
+    const opts = ['<option value="">自动选择本地日语声音</option>'];
+    for (const v of list) {
+      const tag = v.localService === false ? '（在线）' : '（本地）';
+      const selected = v.name === cur ? ' selected' : '';
+      opts.push(`<option value="${esc(v.name)}"${selected}>${esc(v.name)} ${tag}</option>`);
+    }
+    selEl.innerHTML = opts.join('');
+    selEl.value = list.some(v => v.name === cur) ? cur : '';
   }
-  if (window.speechSynthesis) {
-    loadVoices();
-    speechSynthesis.onvoiceschanged = loadVoices;
+  if (window.VocabAudio) {
+    window.VocabAudio.onVoicesChanged(populateJaVoices);
   }
-  const LANG_SPEECH = { en: 'en-US', ja: 'ja-JP' };
-  function activeDeckLang() {
-    const d = deckOf(curDeck);
-    return (d && d.lang) || 'en';
+
+  function setAudioNote(res) {
+    const el = $('#card-audio-note');
+    if (!el || activeLang !== 'ja') return;
+    if (!res || res.source === 'empty') { el.hidden = true; return; }
+    if (res.ok) {
+      el.textContent = res.label ? `当前发音：${res.label}` : '';
+      el.hidden = !el.textContent;
+    } else {
+      el.textContent = res.message || '未检测到日语语音，请参考假名读音';
+      el.hidden = false;
+    }
   }
+
   function speakExample(exObj) {
     if (!exObj) return;
+    cardTrack.audioPlays = (cardTrack.audioPlays || 0) + 1;
+    pauseCardTimer();
+    const onEnd = () => resumeCardTimer();
     if (window.VocabAudio) {
-      window.VocabAudio.speakExample(exObj, activeLang, {
-        voiceName: D.jaVoiceName, allowOnlineVoice: !!D.jaAllowOnlineVoice
+      const res = window.VocabAudio.speakExample(exObj, activeLang, {
+        voiceName: D.jaVoiceName,
+        allowOnlineVoice: !!D.jaAllowOnlineVoice,
+        onEnd
       });
-      return;
+      setAudioNote(res);
+      if (!res.ok) { resumeCardTimer(); if (res.message) toast(res.message); }
+      return res;
     }
+    resumeCardTimer();
     const text = exObj.jaRead || exObj.ja || '';
-    if (!text || !window.speechSynthesis) return;
+    if (!text || !window.speechSynthesis) return null;
     const u = new SpeechSynthesisUtterance(text);
     u.lang = activeLang === 'ja' ? 'ja-JP' : 'en-US';
     u.rate = 0.92;
     try { speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { }
+    return { ok: true, source: 'local', text };
   }
+
   function speak(x) {
     if (!x) return;
-    if (!window.speechSynthesis) { toast('这台设备不支持朗读'); return; }
-    const langCode = LANG_SPEECH[activeDeckLang()] || 'en-US';
-    const langPrefix = langCode.split('-')[0];
-    const text = langPrefix === 'en' ? x.w.replace(/-/g, ' ') : (x.p ? x.w : x.w);
+    cardTrack.audioPlays = (cardTrack.audioPlays || 0) + 1;
+    pauseCardTimer();
+    const onEnd = () => resumeCardTimer();
+    if (window.VocabAudio) {
+      const res = window.VocabAudio.speakWord(x, activeLang, {
+        voiceName: D.jaVoiceName,
+        allowOnlineVoice: !!D.jaAllowOnlineVoice,
+        onEnd
+      });
+      setAudioNote(res);
+      if (!res.ok) { resumeCardTimer(); if (res.message) toast(res.message); }
+      return res;
+    }
+    resumeCardTimer();
+    if (!window.speechSynthesis) { toast('这台设备不支持朗读'); return null; }
+    const text = activeLang === 'ja' ? (x.r || x.w) : x.w.replace(/-/g, ' ');
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = langCode;
+    u.lang = activeLang === 'ja' ? 'ja-JP' : 'en-US';
     u.rate = 0.92;
-    const v = voices.find(v => new RegExp('^' + langCode.replace('-', '[-_]'), 'i').test(v.lang))
-      || voices.find(v => new RegExp('^' + langPrefix, 'i').test(v.lang));
-    if (v) u.voice = v;
     try { speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { }
+    return { ok: true, source: 'local', text };
   }
 
   /* ---------------- 词表 ---------------- */
@@ -2493,7 +2535,10 @@
     modalEl.querySelectorAll('.modal-foot .mark').forEach(b => b.classList.toggle('on', +b.dataset.m === m));
     modalEl.classList.add('show');
   }
-  function closeWord() { if (modalEl) modalEl.classList.remove('show'); }
+  function closeWord() {
+    if (window.VocabAudio) window.VocabAudio.stop();
+    if (modalEl) modalEl.classList.remove('show');
+  }
 
   function initIndex() { rebuildIndex(); }
 
@@ -2905,6 +2950,32 @@
     toast('已清空');
   });
 
+  if ($('#set-ja-reading')) {
+    $('#set-ja-reading').addEventListener('change', e => {
+      D.jaReadingMode = e.target.value;
+      saveDevice(true);
+      if (curView === 'study' && activeLang === 'ja') renderCard();
+    });
+  }
+  if ($('#set-ja-voice')) {
+    $('#set-ja-voice').addEventListener('change', e => {
+      D.jaVoiceName = e.target.value;
+      saveDevice(true);
+    });
+  }
+  if ($('#set-ja-online')) {
+    $('#set-ja-online').addEventListener('change', e => {
+      D.jaAllowOnlineVoice = e.target.checked;
+      saveDevice(true);
+    });
+  }
+  if ($('#set-ja-speak-ex')) {
+    $('#set-ja-speak-ex').addEventListener('change', e => {
+      D.jaSpeakExample = e.target.checked;
+      saveDevice(true);
+    });
+  }
+
   function applySettingsUI() {
     $('#set-phon').checked = D.phon;
     $('#set-auto-speak').checked = D.autoSpeak;
@@ -2913,6 +2984,10 @@
     $('#set-font').value = D.font;
     $('#set-theme').value = D.theme || 'auto';
     if ($('#set-desk-tod')) $('#set-desk-tod').value = D.deskTod || 'auto';
+    if ($('#set-ja-reading')) $('#set-ja-reading').value = D.jaReadingMode || 'auto';
+    if ($('#set-ja-online')) $('#set-ja-online').checked = !!D.jaAllowOnlineVoice;
+    if ($('#set-ja-speak-ex')) $('#set-ja-speak-ex').checked = !!D.jaSpeakExample;
+    populateJaVoices();
     const bg = D.bg || 'desk';
     $('#bg-effects').hidden = bg === 'none';
     bgBlur.value = D.bgBlur ?? 0;

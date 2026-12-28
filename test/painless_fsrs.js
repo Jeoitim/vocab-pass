@@ -6,6 +6,7 @@ const fakeIDB = require('fake-indexeddb');
 const rawHtml = fs.readFileSync('www/index.html', 'utf8');
 const html = rawHtml
   .replace('<script src="data.js"></script>', '')
+  .replace('<script src="audio.js"></script>', '')
   .replace('<script src="app.js"></script>', '');
 const dataSrc = fs.readFileSync('www/data.js', 'utf8');
 const appSrc = fs.readFileSync('www/app.js', 'utf8');

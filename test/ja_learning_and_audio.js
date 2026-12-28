@@ -1,0 +1,263 @@
+// P3 日语学习体验、FSRS 适配与多语言发音测试
+const fs = require('fs');
+const { JSDOM } = require('jsdom');
+const fakeIDB = require('fake-indexeddb');
+
+const rawHtml = fs.readFileSync('www/index.html', 'utf8')
+  .replace('<script src="data.js"></script>', '')
+  .replace('<script src="audio.js"></script>', '')
+  .replace('<script src="app.js"></script>', '');
+const dataSrc = fs.readFileSync('www/data.js', 'utf8');
+const audioSrc = fs.readFileSync('www/audio.js', 'utf8');
+const appSrc = fs.readFileSync('www/app.js', 'utf8');
+
+let fails = 0;
+const assert = (c, m) => { if (!c) { console.error('✗', m); fails++; } else console.log('✓', m); };
+const tick = ms => new Promise(r => setTimeout(r, ms || 0));
+
+function createEnv() {
+  const dom = new JSDOM(rawHtml, { runScripts: 'outside-only', url: 'https://ja.test/', pretendToBeVisual: true });
+  const w = dom.window;
+  w.scrollTo = () => {};
+  w.confirm = () => true;
+  w.indexedDB = new fakeIDB.IDBFactory();
+  w.IDBKeyRange = fakeIDB.IDBKeyRange;
+
+  // Mock Web Speech API + Audio
+  const spoken = [];
+  let cancelled = 0;
+  let mockVoices = [];
+  const voiceListeners = [];
+  w.SpeechSynthesisUtterance = function (text) {
+    this.text = text;
+    this.lang = '';
+    this.rate = 1;
+    this.voice = null;
+    this.onend = null;
+    this.onerror = null;
+  };
+  w.speechSynthesis = {
+    getVoices: () => mockVoices,
+    speak: u => { spoken.push({ text: u.text, lang: u.lang, voice: u.voice ? u.voice.name : null }); if (u.onend) setTimeout(u.onend, 5); },
+    cancel: () => { cancelled++; },
+    addEventListener: (ev, fn) => { if (ev === 'voiceschanged') voiceListeners.push(fn); }
+  };
+  const triggerVoices = (list) => { mockVoices = list; voiceListeners.forEach(fn => fn()); };
+
+  const playedUrls = [];
+  w.Audio = function (url) {
+    this.url = url;
+    this.onended = null;
+    this.onerror = null;
+    this.pause = () => {};
+    this.play = () => { playedUrls.push(url); return Promise.resolve(); };
+  };
+
+  let online = true;
+  Object.defineProperty(w.navigator, 'onLine', { get: () => online, configurable: true });
+
+  const errs = [];
+  w.addEventListener('error', e => errs.push(e.message));
+
+  const origCreate = w.document.createElement.bind(w.document);
+  w.document.createElement = function (tag) {
+    const el = origCreate(tag);
+    if (tag === 'script') {
+      Object.defineProperty(el, 'src', {
+        set(v) {
+          el._src = v;
+          setTimeout(() => {
+            const f = 'www/' + v.replace('./', '');
+            if (fs.existsSync(f)) {
+              w.eval(fs.readFileSync(f, 'utf8'));
+              el.onload && el.onload();
+            } else {
+              el.onerror && el.onerror(new Error('404'));
+            }
+          }, 5);
+        },
+        get() { return el._src; }
+      });
+    }
+    return el;
+  };
+
+  w.eval(dataSrc);
+  w.eval(audioSrc);
+  w.eval(appSrc);
+  return { w, spoken, playedUrls, getCancelled: () => cancelled, triggerVoices, setOnline: v => { online = v; }, errs };
+}
+
+(async function () {
+  const { w, spoken, playedUrls, getCancelled, triggerVoices, setOnline, errs } = createEnv();
+  await tick(350);
+  const $ = s => w.document.querySelector(s);
+  const T = w.__VP_TEST__;
+  const A = w.VocabAudio;
+
+  // 1. 切换到日语 N5 并验证 5 个级别累计加载覆盖全部 114 条试学词条
+  const okN1Cum = await T.switchContext('ja', 'jlpt-n1', { scope: 'cumulative', silent: true });
+  assert(okN1Cum && T.getWords().length === 114, `日语累计 N1 载入全部 ${T.getWords().length} 条试学词条`);
+
+  // 验证首页适配：隐藏英语派生卡与穿插派生开关
+  assert($('#deriv-bonus-card').hidden, '日语模式隐藏额外掌握派生词卡片');
+  assert($('.painless-deriv-switch').hidden, '日语模式隐藏穿插派生词开关');
+  assert($('#home-hero-label').textContent.includes('参考词'), '日语首页主标题显示「参考词」');
+  assert($('#btn-reset').textContent.includes('清空日语进度'), '设置页清空按钮明确写「清空日语进度」');
+
+  // 2. 验证同形异读「開く(あく)」与「開く(ひらく)」及「明日(あした)/(あす)」均独立存在
+  const akuIds = T.findWords('開く');
+  assert(akuIds.length === 2, '词面「開く」检索返回 2 个独立学习项');
+  const aku = T.getWordById(akuIds[0]);
+  const hiraku = T.getWordById(akuIds[1]);
+  assert(aku.r !== hiraku.r && new Set([aku.r, hiraku.r]).size === 2, `「開く」两读独立: ${aku.r} / ${hiraku.r}`);
+
+  // 3. 验证单词列表平片假名检索互通（搜 "あるばいと" 命中 "アルバイト"）
+  w.document.querySelector('.tab[data-view="list"]').click();
+  $('#list-search').value = 'あるばいと';
+  $('#list-search').dispatchEvent(new w.Event('input', { bubbles: true }));
+  assert($('#list-body').textContent.includes('アルバイト'), '日语词表支持平假名检索片假名外来语');
+  $('#list-search').value = '';
+  $('#list-search').dispatchEvent(new w.Event('input', { bubbles: true }));
+
+  // 4. 验证多语言发音严格规则（voiceschanged、拒绝 en/zh 冒充 ja、离线禁用在线音、真人优先、精确假名读音）
+  // 4a. 仅有英语和中文声音 -> 绝不能冒充日语
+  triggerVoices([
+    { name: 'English US', lang: 'en-US', localService: true },
+    { name: 'Chinese CN', lang: 'zh-CN', localService: true }
+  ]);
+  const resNoJa = A.speakWord(aku, 'ja');
+  assert(!resNoJa.ok && resNoJa.source === 'unavailable' && resNoJa.fallbackText === aku.r,
+    '无日语声音时拒绝使用英语/中文声音冒充，并回退显示假名读音');
+
+  // 4b. 仅有远程日语声音 -> 默认禁止，需用户启用且在线
+  triggerVoices([
+    { name: 'Google Japanese', lang: 'ja-JP', localService: false },
+    { name: 'English US', lang: 'en-US', localService: true }
+  ]);
+  const resRemoteBlocked = A.speakWord(aku, 'ja', { allowOnlineVoice: false });
+  assert(!resRemoteBlocked.ok && resRemoteBlocked.message.includes('在线日语语音'), '默认不自动请求远程日语语音');
+  setOnline(false);
+  const resOfflineBlocked = A.speakWord(aku, 'ja', { allowOnlineVoice: true });
+  assert(!resOfflineBlocked.ok && resOfflineBlocked.message.includes('离线'), '离线状态即使开启在线语音也不发起远程请求');
+  setOnline(true);
+  spoken.length = 0;
+  const resOnlineOk = A.speakWord(aku, 'ja', { allowOnlineVoice: true });
+  assert(resOnlineOk.ok && resOnlineOk.source === 'online' && spoken[0].text === aku.r,
+    `允许在线且联网时使用远程日语声音朗读核定假名 (${spoken[0].text})`);
+
+  // 4c. 存在本地日语声音 -> 优先本地且分别正确朗读 あく / ひらく / あした / あす
+  triggerVoices([
+    { name: 'Google Japanese', lang: 'ja-JP', localService: false },
+    { name: 'Microsoft Haruka', lang: 'ja-JP', localService: true }
+  ]);
+  spoken.length = 0;
+  const rAku = A.speakWord(aku, 'ja', { allowOnlineVoice: true });
+  const rHiraku = A.speakWord(hiraku, 'ja', { allowOnlineVoice: true });
+  assert(rAku.source === 'local' && rAku.voiceName === 'Microsoft Haruka', '本地日语声音优先于远程在线声音');
+  assert(spoken[0].text === aku.r && spoken[1].text === hiraku.r, '同形异读朗读分别传入 あく 与 ひらく');
+
+  const ashita = T.getWordById(T.findWords('明日').find(id => T.getWordById(id).r === 'あした'));
+  const asu = T.getWordById(T.findWords('明日').find(id => T.getWordById(id).r === 'あす'));
+  spoken.length = 0;
+  A.speakWord(ashita, 'ja');
+  A.speakWord(asu, 'ja');
+  assert(spoken[0].text === 'あした' && spoken[1].text === 'あす', '明日两读朗读分别传入 あした 与 あす');
+
+  // 4d. 例句朗读使用 jaRead（保留句中实际读音与活用）
+  spoken.length = 0;
+  A.speakExample(asu.s[0].e[0], 'ja');
+  assert(spoken[0].text === asu.s[0].e[0].jaRead && spoken[0].text.includes('あす'), '例句朗读使用 jaRead 保留句中实际读音');
+
+  // 4e. 已核验真人录音优先于本地 TTS
+  A.registerAudioManifest('ja', {
+    [`${aku.id}:${aku.r}`]: { url: '/audio/ja/aku.mp3', kind: 'human', verified: true }
+  });
+  playedUrls.length = 0;
+  const rHuman = A.speakWord(aku, 'ja');
+  assert(rHuman.ok && rHuman.source === 'human' && playedUrls[0] === '/audio/ja/aku.mp3',
+    '已核验真人录音优先于本地 TTS');
+  A.clearAudioManifest('ja');
+
+  // 5. 切到 N5 并测试学习卡渲染、读音独立揭示、纯假名隐藏按钮、折叠暂停计时与 FSRS 适配
+  await T.switchContext('ja', 'jlpt-n5', { scope: 'level', silent: true });
+  w.document.querySelector('#set-ja-reading').value = 'hide';
+  w.document.querySelector('#set-ja-reading').dispatchEvent(new w.Event('change', { bubbles: true }));
+  w.document.querySelector('.tab[data-view="home"]').click();
+  $('#inp-painless-limit').value = '26';
+  $('#inp-painless-limit').dispatchEvent(new w.Event('change', { bubbles: true }));
+  $('#btn-start').click();
+
+  assert(!$('#card-ja-tools').hidden, '日语卡片显示 [看读音] [听发音] 工具');
+  assert(!$('#card-context').hidden, '日语卡片正面显示短语境提示');
+
+  // 测试看读音不触发翻开释义，且切卡停止旧音频
+  const cancelBefore = getCancelled();
+  const readBtn = $('#btn-ja-reading');
+  if (!readBtn.hidden) {
+    readBtn.click();
+    assert(!$('#card-reading').hidden && $('#card-detail').hidden, '点击「看读音」仅揭示假名，不翻开释义');
+    const tr = T.getCardTrack();
+    assert(tr.readingRevealed === true, '记录读音揭示状态');
+    // 读音揭示但未翻开释义 -> 评分不会判定为词义遗忘 (1)
+    const out = T.inferJapanesePainlessRating(tr, tr.shownAt + 2000);
+    assert(out.rating === 3 && out.weakReading === 1 && out.weakMeaning === 0,
+      '看读音后未看释义：记 weakReading，不误判词义遗忘');
+  }
+
+  // 测试折叠构词区暂停计时
+  $('#card').click();
+  assert(!$('#card-detail').hidden, '轻点卡片展开日语释义');
+  assert($('#card-detail').innerHTML.includes('构词与用法') && $('#card-detail').innerHTML.includes('数据来源与许可'),
+    '展开释义含可折叠构词与数据来源区块');
+  const morphFold = $('#card-detail details[data-fold="morph"]');
+  if (morphFold) {
+    morphFold.open = true;
+    morphFold.dispatchEvent(new w.Event('toggle', { bubbles: false }));
+    assert(T.getCardTrack().pauseStartedAt > 0, '展开构词折叠区时暂停评分计时');
+    morphFold.open = false;
+    morphFold.dispatchEvent(new w.Event('toggle', { bubbles: false }));
+    assert(T.getCardTrack().pauseStartedAt === 0, '收起折叠区后恢复计时');
+  }
+
+  // 滑到下一张停止旧音频
+  $('#btn-next').click();
+  assert(getCancelled() > cancelBefore, '切换卡片时停止旧音频');
+
+  // 遍历验证本轮所有 N5 卡片均可正常渲染（无运行时错误）且首次均不能直接毕业为熟悉
+  const seenPureKanaHidden = { ok: false };
+  for (let step = 0; step < 25; step++) {
+    const cw = T.getWords().find(x => x.w === $('#card-word').textContent);
+    if (cw && cw.w === cw.r && $('#btn-ja-reading').hidden) seenPureKanaHidden.ok = true;
+    $('#btn-next').click();
+  }
+  assert(seenPureKanaHidden.ok, '纯假名词隐藏重复的「看读音」按钮');
+  assert(!$('#study-done').hidden, 'N5 全部 26 词无痛试学完整走通并展示 Stella 总结');
+
+  // 验证没有词条在首次学习就毕业成「熟悉」
+  const jaState = T.getState('ja');
+  const firstShotKnown = Object.values(jaState.marks).filter(v => v === 1).length;
+  assert(firstShotKnown === 0, '新词首次滑过禁止直接判为熟悉（全部待二次确认）');
+
+  // 验证 weakReading 标志位可通过 b16 二进制同步完整往返
+  const anyWeak = Object.entries(jaState.fsrs).find(([, c]) => c.weakReading === 1);
+  if (anyWeak) {
+    const [wid, card] = anyWeak;
+    const dec = T.decodeFsrsBinaryV3(T.encodeFsrsBinaryV3({ [wid]: card }));
+    assert(dec[wid] && dec[wid].weakReading === 1, 'weakReading 薄弱项通过 b16 完整往返');
+  }
+
+  // 导出验证（日语导出包含假名、级别和来源许可）
+  w.document.querySelector('.tab[data-view="export"]').click();
+  w.document.querySelector('#chips-export .chip[data-set="marked"]').click();
+  const expText = $('#export-preview').textContent;
+  assert(expText.includes('日语参考词汇') && expText.includes('CC BY-SA 4.0'),
+    '日语导出包含级别、读音与数据来源许可信息');
+
+  // 确认 Stella 与英语完全隔离
+  assert(Object.keys(T.getState('en').marks).length === 0, '完成日语试学后英语进度仍为空');
+  assert(errs.length === 0, '无 JS 运行时错误' + (errs.length ? ': ' + errs[0] : ''));
+
+  console.log(fails ? `\nP3 日语学习与发音测试 ${fails} 项失败` : '\nP3 日语学习与发音测试全部通过');
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

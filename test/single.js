@@ -26,6 +26,14 @@ setTimeout(()=>{
   t(q('#card-detail').innerHTML.includes('大纲释义')||q('#card-detail').innerHTML.includes('释义'),'释义区块渲染');
   q('#markbar .mark.unknown').click();
   t(dom.window.localStorage.getItem('kv.state.v3.en').includes('"marks"'),'kv.state.v3.en 已写入');
-  console.log(bad?`\n${bad} 项失败`:'\n单文件版全部通过');
-  process.exit(bad?1:0);
+  // 验证离线单文件版可无损切换至内联的日语词库
+  const T=dom.window.__VP_TEST__;
+  T.switchContext('ja','jlpt-n5',{silent:true}).then(ok=>{
+    t(ok && T.getActiveLang()==='ja' && T.getWords().length===26,'离线单文件版可切换至内联 JLPT N5（26 词）');
+    T.setMarkFor('ja',0,3);
+    t(dom.window.localStorage.getItem('kv.state.v3.ja').includes('"marks"'),'离线单文件版日语进度独立写入 kv.state.v3.ja');
+    console.log(bad?`\n${bad} 项失败`:'\n单文件版全部通过');
+    process.exit(bad?1:0);
+  });
+  return;
 },800);

@@ -357,6 +357,7 @@ main{position:relative;z-index:2;max-width:720px;margin:0 auto;padding:16px 14px
 .chips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px}
 .chips.scroll{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-bottom:0}
 .chips.scroll::-webkit-scrollbar{display:none}
+#chips-filter.chips.scroll{flex-wrap:wrap;overflow-x:visible;row-gap:7px}
 .chip{
   background:var(--card2);border:1px solid var(--line);border-radius:99px;
   padding:7px 13px;font-size:13px;color:var(--dim);cursor:pointer;

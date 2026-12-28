@@ -15,9 +15,9 @@
 
 ## 来源分布
 
-- 释义来源：{'kaikki-zh-trad': 844, 'curated-zh': 362, 'kaikki-zh-simp': 452}
-- 例句来源：{'tatoeba-indirect': 581, 'tatoeba-matched': 831, 'tatoeba-direct': 154, 'curated-teaching': 76, 'curated-zh-ja': 16}
-- 校对状态：{'wiktionary-verified': 1296, 'reviewed': 362}
+- 释义来源：{'kaikki-zh-trad': 844, 'curated-zh': 367, 'kaikki-zh-simp': 447}
+- 例句来源：{'tatoeba-indirect': 585, 'tatoeba-matched': 822, 'curated-teaching': 81, 'tatoeba-direct': 154, 'curated-zh-ja': 16}
+- 校对状态：{'wiktionary-verified': 1291, 'reviewed': 367}
 
 ## 分层抽样预览（前 10 条）
 
@@ -31,5 +31,5 @@
 | 1376 | 愛する | あいする | 爱，热爱，爱护；爱 | 親は子を愛する。 | kaikki-zh-trad | wiktionary-verified |
 | 1377 | 相手 | あいて | 对手，对方；伙伴 | こんな一流選手が相手では勝ち目が | kaikki-zh-trad | wiktionary-verified |
 | 1378 | あいにく | あいにく | 不巧；遗憾的是；可惜 | あいにく私は彼の演説に間に合わな | curated-zh | reviewed |
-| 1379 | アイロン | アイロン | 熨斗 | メアリーはカールアイロンで髪を巻 | kaikki-zh-trad | wiktionary-verified |
-| 1380 | アウト | アウト | 外，外边，外部 | ログアウト後に再度ログインするに | kaikki-zh-simp | wiktionary-verified |
+| 1379 | アイロン | アイロン | 熨斗 | 彼女はシャツにアイロンを掛けた。 | kaikki-zh-trad | wiktionary-verified |
+| 1380 | アウト | アウト | 出局；出界；外面 | ランナーは三塁で惜しくもアウトに | curated-zh | reviewed |

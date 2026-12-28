@@ -177,19 +177,38 @@ def pick_tatoeba_example(rec: dict, tat: dict):
             needles.append(stem)
 
     for needle in needles:
+        is_kata_needle = bool(needle) and all(("\u30a0" <= ch <= "\u30ff") or ch == "ー" for ch in needle)
         for row in tat["searchable"]:
             jid, ja, zh = row[0], row[1], row[2]
             is_direct = row[4] if len(row) > 4 else True
-            if needle in ja:
-                return {
-                    "ja": ja,
-                    "jaRead": ja,
-                    "ruby": ja,
-                    "zh": zh,
-                    "tatoebaId": jid,
-                    "src": "tatoeba-matched" if is_direct else "tatoeba-indirect",
-                    "license": "CC BY 2.0 FR",
-                }, jpn_audio.get(jid)
+            pos = ja.find(needle)
+            if pos < 0:
+                continue
+            if is_kata_needle:
+                # Reject katakana substring collisions (e.g. トン inside ボストン, ペット inside カーペット, プロ inside エプロン)
+                found_bound = False
+                start = pos
+                while start >= 0:
+                    end = start + len(needle)
+                    prev_ch = ja[start - 1] if start > 0 else ""
+                    next_ch = ja[end] if end < len(ja) else ""
+                    if not (("\u30a0" <= prev_ch <= "\u30ff") or prev_ch == "ー") and not (
+                        ("\u30a0" <= next_ch <= "\u30ff") or next_ch == "ー"
+                    ):
+                        found_bound = True
+                        break
+                    start = ja.find(needle, start + 1)
+                if not found_bound:
+                    continue
+            return {
+                "ja": ja,
+                "jaRead": ja,
+                "ruby": ja,
+                "zh": zh,
+                "tatoebaId": jid,
+                "src": "tatoeba-matched" if is_direct else "tatoeba-indirect",
+                "license": "CC BY 2.0 FR",
+            }, jpn_audio.get(jid)
     return None, None
 
 

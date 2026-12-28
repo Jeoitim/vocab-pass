@@ -259,6 +259,12 @@ function createEnv() {
 
   // 验证 advanced 日语词表筛选芯片与标签展示（易混·同形、复合动词、自他动词、待补读音、多义词）
   await T.switchContext('ja', 'jlpt-n1', { scope: 'cumulative', silent: true });
+  // 若本轮随机首卡恰为纯假名词未触发看读音，补一条确定的 weakReading 记录以确保筛选断言稳定
+  const hasWeak = Object.values(T.getState('ja').fsrs || {}).some(c => c && c.weakReading === 1);
+  if (!hasWeak) {
+    const akuId = T.findWords('開く')[0];
+    T.setFsrsFor('ja', akuId, { s: 2, d: 5, due: Date.now() + 86400000, last: Date.now(), reps: 1, lapses: 0, st: 1, weakReading: 1 });
+  }
   w.document.querySelector('.tab[data-view="list"]').click();
   await tick(30);
   const jaChips = [...w.document.querySelectorAll('#chips-filter .chip')].map(c => c.dataset.filter);

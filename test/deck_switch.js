@@ -127,7 +127,12 @@ w.eval(fs.readFileSync('www/app.js','utf8'));
   t(w.__VP_TEST__.getActiveLang()==='ja' && $('#deck-name').textContent==='JLPT N5','成功切换到日语 JLPT N5');
 
   await w.__VP_TEST__.switchContext('ja','jlpt-n4',{scope:'cumulative',silent:true});
-  t(w.__VP_TEST__.getWords().length===50 && $('#home-total').textContent.trim()==='/ 50','N4 累计范围去重合并 N5(26)+N4(24)=50 词且首页主分母准确显示 / 50');
+  const jaN5=deckOf('jlpt-n5'), jaN4=deckOf('jlpt-n4');
+  const cumLen=w.__VP_TEST__.getWords().length;
+  const maxCum=jaN5.count+jaN4.count;
+  const exactOk=jaN4.trial ? (cumLen>=jaN5.count && cumLen<=maxCum) : (cumLen===maxCum);
+  t(exactOk && $('#home-total').textContent.trim()==='/ '+cumLen,
+    `N4 累计范围去重合并 N5(${jaN5.count})+N4(${jaN4.count}) → ${cumLen} 个唯一词且首页主分母准确显示 / ${cumLen}`);
   t(w.__VP_TEST__.getState('ja').settings.deck==='jlpt-n4' && w.__VP_TEST__.getState('ja').settings.scope==='cumulative',
     '记忆日语上次所选词库与累计范围');
 

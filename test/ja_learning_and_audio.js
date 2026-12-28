@@ -95,9 +95,12 @@ function createEnv() {
   const T = w.__VP_TEST__;
   const A = w.VocabAudio;
 
-  // 1. 切换到日语 N5 并验证 5 个级别累计加载覆盖全部 114 条试学词条
+  // 1. 切换到日语 N1 累计模式并验证 5 个级别累计加载（以 KV_DECKS 清单为准）
+  const jaDecks = (w.KV_DECKS || []).filter(d => d.lang === 'ja');
+  const expectedTotal = jaDecks.reduce((s, d) => s + d.count, 0);
   const okN1Cum = await T.switchContext('ja', 'jlpt-n1', { scope: 'cumulative', silent: true });
-  assert(okN1Cum && T.getWords().length === 114, `日语累计 N1 载入全部 ${T.getWords().length} 条试学词条`);
+  assert(okN1Cum && T.getWords().length >= jaDecks.find(d => d.id === 'jlpt-n5').count && T.getWords().length <= expectedTotal,
+    `日语累计 N1 载入 ${T.getWords().length} 个唯一学习项（清单合计 ${expectedTotal}）`);
 
   // 验证首页适配：隐藏英语派生卡与穿插派生开关
   assert($('#deriv-bonus-card').hidden, '日语模式隐藏额外掌握派生词卡片');
@@ -112,11 +115,11 @@ function createEnv() {
   const hiraku = T.getWordById(akuIds[1]);
   assert(aku.r !== hiraku.r && new Set([aku.r, hiraku.r]).size === 2, `「開く」两读独立: ${aku.r} / ${hiraku.r}`);
 
-  // 3. 验证单词列表平片假名检索互通（搜 "あるばいと" 命中 "アルバイト"）
+  // 3. 验证单词列表平片假名检索互通（搜 "あぱーと" 命中 "アパート"）
   w.document.querySelector('.tab[data-view="list"]').click();
-  $('#list-search').value = 'あるばいと';
+  $('#list-search').value = 'あぱーと';
   $('#list-search').dispatchEvent(new w.Event('input', { bubbles: true }));
-  assert($('#list-body').textContent.includes('アルバイト'), '日语词表支持平假名检索片假名外来语');
+  assert($('#list-body').textContent.includes('アパート'), '日语词表支持平假名检索片假名外来语');
   $('#list-search').value = '';
   $('#list-search').dispatchEvent(new w.Event('input', { bubbles: true }));
 

@@ -75,22 +75,26 @@ def assign_id(reg, key: str) -> int:
 def pick_kaikki_glosses(w: str, r: str, by_wr, by_w, by_r=None):
     r_hira = kata_to_hira(r)
     cands = []
+    # 1. Exact (headword, reading) match is highest precision
     if (w, r_hira) in by_wr:
         cands.extend(by_wr[(w, r_hira)])
+    # 2. Exact headword match
     if w in by_w:
         cands.extend(by_w[w])
-    if r in by_w:
+    # 3. Reading match ONLY when headword itself is pure kana (avoids 八/はち->蜂, 白/しろ->する命令形, 半/はん->さん)
+    if not cands and w == r and r in by_w:
         cands.extend(by_w[r])
+    # 4. Suru-verb stem & polite prefix fallbacks
     if not cands and w.endswith("する") and len(w) > 2:
         stem = w[:-2]
         stem_r = r[:-2] if r.endswith("する") else r
-        cands.extend(by_wr.get((stem, kata_to_hira(stem_r))) or by_w.get(stem) or by_w.get(stem_r) or [])
+        cands.extend(by_wr.get((stem, kata_to_hira(stem_r))) or by_w.get(stem) or ([] if stem != stem_r else by_w.get(stem_r) or []))
     if not cands and len(w) >= 2 and w[0] in ("お", "ご", "御"):
         stem = w[1:]
         stem_r = r[1:] if len(r) >= 2 and r[0] in ("お", "ご") else r
-        cands.extend(by_wr.get((stem, kata_to_hira(stem_r))) or by_w.get(stem) or by_w.get(stem_r) or [])
-    # Only use reading-only fallback when unique and unambiguous (not in HOMOGRAPH_WORDS)
-    if not cands and by_r and r_hira in by_r and len(by_r[r_hira]) == 1 and w not in HOMOGRAPH_WORDS:
+        cands.extend(by_wr.get((stem, kata_to_hira(stem_r))) or by_w.get(stem) or ([] if stem != stem_r else by_w.get(stem_r) or []))
+    # 5. Unique reading-only fallback only for longer non-homograph words when no kanji hit exists
+    if not cands and by_r and len(r_hira) >= 3 and r_hira in by_r and len(by_r[r_hira]) == 1 and w not in HOMOGRAPH_WORDS:
         cands.extend(by_r[r_hira])
 
     cands = sorted(cands, key=lambda h: 0 if h["src"] == "kaikki-zh-simp" else 1)
@@ -172,7 +176,7 @@ def write_v3_shard(path: Path, deck_id: str, lang: str, reg_ver: int, words: lis
         "window.KV_DECK_SHARDS[id]=p;"
         f'}})("{deck_id}",{encoded});\n'
     )
-    path.write_text(js, encoding="utf-8")
+    path.write_text(js, encoding="utf-8", newline="\n")
 
 
 def update_data_js_manifest(updated_ja_meta: dict, reg_ver: int):
@@ -194,7 +198,7 @@ def update_data_js_manifest(updated_ja_meta: dict, reg_ver: int):
             new_decks.append(d)
 
     decks_json = json.dumps(new_decks, ensure_ascii=False, separators=(",", ":"))
-    DATA_JS.write_text(f"window.KV_DECKS={decks_json};\n{rest}", encoding="utf-8")
+    DATA_JS.write_text(f"window.KV_DECKS={decks_json};\n{rest}", encoding="utf-8", newline="\n")
 
 
 def write_quality_report(level: str, entries: list, missing_zh: list, missing_ex: list, dup_keys: list, audio_hits: int):
@@ -253,7 +257,7 @@ def write_quality_report(level: str, entries: list, missing_zh: list, missing_ex
             f"| {e['id']} | {e['w']} | {e['r']} | {e['m'][:18]} | {(ex0.get('ja') or '')[:16]} | {(e.get('source') or {}).get('gloss','')} | {e.get('reviewStatus','')} |"
         )
     out = REPORTS_DIR / f"ja_{level}_quality.md"
-    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     return out
 
 
@@ -311,6 +315,7 @@ def main():
             ov = overrides.get(wr)
 
             if ov and is_clean_zh_meaning(ov.get("m", "")) and ov.get("s"):
+                pos_str, conj, trans = map_jmdict_pos(rec.get("pos"))
                 entry = dict(ov)
                 entry["id"] = item_id
                 entry["i"] = item_id
@@ -319,6 +324,16 @@ def main():
                 entry["deck"] = deck_id
                 entry["k"] = "b"
                 entry["d"] = deck_id
+                entry["pos"] = entry.get("pos") or (entry["s"][0].get("p") if entry.get("s") else None) or pos_str
+                entry["conj"] = entry.get("conj") or conj
+                entry["trans"] = entry.get("trans") or trans
+                entry["license"] = entry.get("license") or "CC BY-SA 4.0"
+                if not entry.get("source"):
+                    entry["source"] = {
+                        "headword": "OpenJLPT+JMdict",
+                        "gloss": "curated-zh",
+                        "example": "curated-teaching",
+                    }
                 if not entry.get("jmdictId") and rec.get("jmdict_id"):
                     entry["jmdictId"] = rec.get("jmdict_id")
                 if not entry.get("openjlptId") and rec.get("id"):
@@ -460,7 +475,7 @@ def main():
         )
 
     # Save updated append-only registry
-    JA_REG_PATH.write_text(json.dumps(reg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    JA_REG_PATH.write_text(json.dumps(reg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     # Save open-licensed Tatoeba audio manifest (lazy-loaded on Japanese switch)
     existing_audio = {}
@@ -480,6 +495,7 @@ def main():
         + json.dumps(existing_audio, ensure_ascii=False, separators=(",", ":"))
         + ");\n",
         encoding="utf-8",
+        newline="\n",
     )
 
     update_data_js_manifest(updated_meta, reg["registryVersion"])

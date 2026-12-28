@@ -28,8 +28,10 @@ setTimeout(()=>{
   t(dom.window.localStorage.getItem('kv.state.v3.en').includes('"marks"'),'kv.state.v3.en 已写入');
   // 验证离线单文件版可无损切换至内联的日语词库
   const T=dom.window.__VP_TEST__;
+  const n5Deck=(dom.window.KV_DECKS||[]).find(d=>d.id==='jlpt-n5');
   T.switchContext('ja','jlpt-n5',{silent:true}).then(ok=>{
-    t(ok && T.getActiveLang()==='ja' && T.getWords().length===26,'离线单文件版可切换至内联 JLPT N5（26 词）');
+    t(ok && T.getActiveLang()==='ja' && n5Deck && T.getWords().length===n5Deck.count,
+      `离线单文件版可切换至内联 JLPT N5（${n5Deck?n5Deck.count:0} 词）`);
     T.setMarkFor('ja',0,3);
     t(dom.window.localStorage.getItem('kv.state.v3.ja').includes('"marks"'),'离线单文件版日语进度独立写入 kv.state.v3.ja');
     console.log(bad?`\n${bad} 项失败`:'\n单文件版全部通过');

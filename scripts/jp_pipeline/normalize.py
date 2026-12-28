@@ -8,18 +8,27 @@ CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 META_GLOSS_RE = re.compile(
     r"^(?:参见|參見|见|見|同「|同\s*[\"“]|的另一种拼写|的另一種拼寫|的异体|的異體|的简称|的簡稱|"
     r"（?同上）?$|【|\(见|\(參|←|→|汉字写法|漢字寫法|仮名写法|假名寫法|平假名拼写|片假名拼写|音译|音譯$|"
-    r"以下词条尚未创建|以下詞條尚未創建|平假名音节|平假名音節|片假名音节|片假名音節|"
-    r".{1,2}\s*[（(][一二三四五六]年级汉字|.{1,2}\s*[（(]表外汉字|.{1,2}\s*[（(]常用汉字|.{1,2}\s*[（(]人名用汉字|"
-    r"的另一种写法|的另一種寫法|的假名写法|的假名寫法|的平假名|的片假名|“[^”]+”的假名写法|「[^」]+」的假名写法|"
-    r"^\s*部首名|^\s*汉字\s*$|^\s*日文汉字)"
+    r"以下词条尚未创建|以下詞條尚未創建|平假名音节|平假名音節|片假名音节|片假名音節|音节|音節|"
+    r".{0,4}\s*[（(][一二三四五六]年级汉字|.{0,4}\s*[（(]表外汉字|.{0,4}\s*[（(]常用汉字|.{0,4}\s*[（(]人名用汉字|"
+    r"^\s*部首名|^\s*汉字\s*$|^\s*日文汉字|^\s*数字?\d+$)"
+)
+META_SUBSTR_RE = re.compile(
+    r"(?:尚未创建|尚未創建|对应的日语汉字有|對應的日語漢字有|音节.{0,4}[（(]|音節.{0,4}[（(]|"
+    r"[一二三四五六]年级汉字|[一二三四五六]年級漢字|表外汉字|表外漢字|新字体汉字|新字體漢字|旧字体形式|舊字體形式|常用汉字|常用漢字|人名用汉字|人名用漢字|"
+    r"的另一种写法|的另一種寫法|的另一种拼写|的另一種拼寫|的假名写法|的假名寫法|假名拼写|平假名写法|片假名写法|"
+    r"的连用形|的連用形|的命令形|的仮定形|的假设形|的假設形|的未然形|的终止形|的終止形|的已然形|的副词性|的副詞性|"
+    r"的关西写法|的關西寫法|的截断形式|的截斷形式|\[godan\]|\[ichidan\]|\[suru\]|\[kuru\]|"
+    r"对应片假名为|對應片假名為|对应平假名为|對應平假名為)"
 )
 LATIN_ONLY_RE = re.compile(r"^[A-Za-z0-9\s,.;:'\"()/!?&\-]+$")
 WIKI_HEAD_NOISE_RE = re.compile(
     r"^(?:===[^=]+===\s*)+|"
-    r"^[^\s【]{1,12}【[^】]{1,20}】\s*(?:[自他形名副代接感助连量数五一サカ]{1,4}\s*)?(?:1[.．、]\s*)?|"
-    r"^(?:及物（他）|不及物（自）|及物|不及物|他动词|自动词|他五|自五|他一|自一|名|形|副|代)\s*[/／、:：]?\s*|"
+    r"^[·•・\-*]+\s*(?:[自他形名副代接感助连量数五一サカ]{1,4}\s*)+|"
+    r"^[^\s【]{1,12}【[^】]{1,20}】\s*(?:[自他形名副代接感助连量数五一サカ]{1,4}\s*)?(?:\d+[.．、]\s*)?|"
+    r"^(?:上一|下一|上二|下二|五段|一段|サ变|カ变|自サ|他サ|自五|他五|自一|他一|及物（他）|不及物（自）|及物|不及物|他动词|自动词|他动|自动|名|形|副|代)\s*(?:\d+[.．、]\s*)?[/／、:：]?\s*|"
     r"^(?:〔[^〕]{1,24}〕|\[[^\]]{1,24}\]|（[^）]{1,18}）)\s*"
 )
+JP_HEAD_PREFIX_RE = re.compile(r"^[\u3040-\u30ff\u4e00-\u9fff々ー・,，、\s]{1,14}[：:]\s*")
 
 # Explicit dictionary of high-frequency Traditional -> Simplified chars
 # (avoids misalignment risk in long character strings!)
@@ -143,6 +152,9 @@ T2S_MAP = str.maketrans({
     "齋": "斋", "齒": "齿", "齡": "龄", "龍": "龙", "龜": "龟", "犧": "牺", "兩": "两", "裏": "里", "係": "系",
     "於": "于", "為": "为", "乾": "干", "並": "并", "劃": "划", "吃": "吃", "啟": "启", "著": "着", "覆": "覆",
     "佔": "占", "週": "周", "麵": "面", "線": "线", "館": "馆", "飯": "饭", "飲": "饮", "輛": "辆", "個": "个",
+    "頭": "头", "補": "补", "問": "问", "應": "应", "採": "采", "駅": "驿", "窻": "窗", "専": "专", "戦": "战",
+    "銭": "钱", "仮": "假", "図": "图", "変": "变", "気": "气", "実": "实", "売": "卖", "読": "读", "聴": "听",
+    "験": "验", "発": "发", "覚": "觉", "転": "转", "楽": "乐", "広": "广", "満": "满", "黒": "黑", "誰": "谁",
 })
 
 
@@ -195,21 +207,30 @@ def clean_zh_gloss(raw: str) -> str:
     s = re.sub(r"\s+2[.．、]\s+.*$", "", s)
     # Remove inline pronunciation brackets like 〔...〕 left mid-string
     s = re.sub(r"〔[^〕]{1,24}〕", "", s)
+    # Remove short ASCII-only English parentheticals like "(this)" or "(iu)"
+    s = re.sub(r"\s*[（(][A-Za-z][A-Za-z\s'\-]{0,20}[）)]", "", s)
+    # Drop raw meta/conjugation/kanji-metadata entries early
+    if META_SUBSTR_RE.search(s):
+        return ""
+    if META_GLOSS_RE.match(s):
+        return ""
+    # Strip Japanese headword prefix like "聞く，聴く：" or "今晩は：" if prefix contains kana
+    m_pref = JP_HEAD_PREFIX_RE.match(s)
+    if m_pref and re.search(r"[\u3040-\u30ff]", m_pref.group(0)):
+        rest = s[m_pref.end():].strip()
+        if rest and CJK_RE.search(rest):
+            s = rest
     s = re.sub(r"^[（(](?:比喻|引申|旧|古|书面|口语|俗|方言|略|简|简称|尊|谦|敬|贬|褒|接|自动|他动)[）)]\s*", "", s)
     s = re.sub(r"\s{2,}", " ", s)
     s = s.strip(" \t\r\n；;、,，。：:")
-    # Drop raw stub entries like "雨" alone when it's just repeating the kanji without gloss? Keep >=1 CJK if valid noun!
     if not s:
-        return ""
-    if META_GLOSS_RE.search(s) and ("尚未创建" in s or "音节" in s or "音節" in s or "年级汉字" in s or "表外汉字" in s or "年級漢字" in s or "假名写法" in s or "假名寫法" in s or "另一种拼写" in s or "另一種拼寫" in s):
-        return ""
-    if META_GLOSS_RE.match(s):
         return ""
     if not CJK_RE.search(s):
         return ""
     # Trim trailing inline Japanese example sentence (contains hiragana or katakana after Chinese punctuation)
     s = re.sub(r"[。！？]\s*[^\u4e00-\u9fff。！？]*[\u3040-\u30ff].*$", "", s)
     s = re.sub(r"\s+[\u3040-\u30ff\u4e00-\u9fff]{2,}[をにがはでへともからまで][\u3040-\u30ff\u4e00-\u9fff、，。].*$", "", s)
+    s = re.sub(r"\s+[\u3040-\u30ff\u4e00-\u9fff]+[\u3040-\u30ff][\u3040-\u30ff\u4e00-\u9fff]*\s+[\u4e00-\u9fff].*$", "", s)
     s = s.strip(" \t\r\n；;、,，。：:")
     if not s or not CJK_RE.search(s):
         return ""
@@ -220,11 +241,14 @@ def clean_zh_gloss(raw: str) -> str:
 
 
 def is_clean_zh_meaning(s: str) -> bool:
-    if not s or not CJK_RE.search(s):
+    st = (s or "").strip()
+    if not st or not CJK_RE.search(st):
         return False
-    if LATIN_ONLY_RE.match(s.strip()):
+    if LATIN_ONLY_RE.match(st):
         return False
-    if META_GLOSS_RE.match(s.strip()):
+    if META_GLOSS_RE.match(st) or META_SUBSTR_RE.search(st):
+        return False
+    if any(ch in st for ch in ("===", "【", "】")):
         return False
     return True
 

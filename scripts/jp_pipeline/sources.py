@@ -213,7 +213,15 @@ def load_curated_overrides():
                 key = (it["w"], it["r"])
                 if key in out:
                     merged = dict(out[key])
-                    merged.update({k: v for k, v in it.items() if v is not None})
+                    for k, v in it.items():
+                        if v is None:
+                            continue
+                        if k == "source" and isinstance(v, dict) and isinstance(merged.get("source"), dict):
+                            ms = dict(merged["source"])
+                            ms.update(v)
+                            merged["source"] = ms
+                        else:
+                            merged[k] = v
                     out[key] = merged
                 else:
                     out[key] = dict(it)

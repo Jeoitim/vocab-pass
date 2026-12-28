@@ -1067,6 +1067,7 @@
     const derivSwitch = document.querySelector('.painless-deriv-switch');
     if (derivSwitch) derivSwitch.hidden = isJa;
     if (document.body) document.body.dataset.lang = activeLang;
+    if (activeLang === 'ja') loadJaAudioManifest();
     adaptUIForActiveLang();
   }
 
@@ -2997,6 +2998,26 @@
   }
 
   /* ---------------- 词库分片校验与事务化语言/词库切换 ---------------- */
+  let jaAudioManifestLoaded = false;
+  function loadJaAudioManifest() {
+    if (jaAudioManifestLoaded) return;
+    if (!window.VocabAudio) return;
+    // 离线单文件版已内联时直接标记已载入，不再发起网络请求
+    if (typeof window.VocabAudio.hasManifest === 'function' && window.VocabAudio.hasManifest('ja')) {
+      jaAudioManifestLoaded = true;
+      return;
+    }
+    jaAudioManifestLoaded = true;
+    try {
+      const sc = document.createElement('script');
+      sc.src = 'decks/ja_audio_manifest.js';
+      sc.onerror = () => { jaAudioManifestLoaded = false; };
+      document.head.appendChild(sc);
+    } catch (e) {
+      jaAudioManifestLoaded = false;
+    }
+  }
+
   function loadDeckShard(id, expectedLang) {
     const d = deckOf(id);
     if (!d) return Promise.reject(new Error('未知词库: ' + id));
@@ -3129,6 +3150,7 @@
     saveForLang(targetLang, true);
     if (!opts.fromSync && !langChanging && (deckChanging || scopeChanging)) syncSettingsChanged(targetLang);
     if (document.body) document.body.dataset.lang = activeLang;
+    if (activeLang === 'ja') loadJaAudioManifest();
     adaptUIForActiveLang();
     syncDeckUI();
     syncPaint();
@@ -4776,6 +4798,7 @@
 
     initIndex();
     buildDeckSet();
+    if (activeLang === 'ja') loadJaAudioManifest();
     syncTheme();
     applySettingsUI();
     syncDeckUI();

@@ -53,7 +53,11 @@ def main():
     out = out.replace('<link rel="stylesheet" href="style.css">', '<style>\n' + css + '\n</style>')
     data_bundle = data + ('\n' + '\n'.join(inlined_decks) if inlined_decks else '')
     out = out.replace('<script src="data.js"></script>', '<script>\n' + data_bundle + '\n</script>')
-    out = out.replace('<script src="audio.js"></script>', '<script>\n' + audio + '\n</script>')
+    # 离线单文件版如包含日语词库，在 audio.js 之后内联开放许可例句音频清单
+    ja_aud_fp = Path('www/decks/ja_audio_manifest.js')
+    has_ja_deck = any(str(d).startswith('jlpt-') for d in (args.include_decks or []))
+    audio_bundle = audio + ('\n' + ja_aud_fp.read_text(encoding='utf-8') if (has_ja_deck and ja_aud_fp.exists()) else '')
+    out = out.replace('<script src="audio.js"></script>', '<script>\n' + audio_bundle + '\n</script>')
     out = out.replace('<script src="app.js"></script>', '<script>\n' + app + '\n</script>')
     assert 'src="data.js"' not in out and 'src="audio.js"' not in out and 'src="app.js"' not in out and 'href="style.css"' not in out
     os.makedirs('dist', exist_ok=True)

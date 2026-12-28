@@ -112,6 +112,11 @@
     Object.assign(manifests[key], map);
   }
 
+  function hasManifest(lang) {
+    const m = manifests[langPrefixOf(lang)];
+    return !!m && Object.keys(m).length > 0;
+  }
+
   function clearAudioManifest(lang) {
     if (lang) manifests[langPrefixOf(lang)] = Object.create(null);
     else {
@@ -294,6 +299,7 @@
     getVoices,
     selectVoice,
     registerAudioManifest,
+    hasManifest,
     clearAudioManifest,
     speakWord,
     speakExample,

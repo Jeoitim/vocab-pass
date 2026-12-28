@@ -23,7 +23,7 @@ const META_RE = /(?:尚未创建|尚未創建|对应的日语汉字有|音节.{0
 const LATIN_WORD_RE = /[A-Za-z]{3,}/;
 const TRAD_RE = /[國學語書買賣說長門開關間時間車馬鳥魚龍東風電頭飯飲館駅驛廣點體邊過還這進達選運鄰郵鐵銀錢鏡鐘響頁題願顔類飛餅餓鮮點齊齒齡誰]/;
 
-const checkLevels = process.argv.slice(2).length ? process.argv.slice(2) : ['n5'];
+const checkLevels = process.argv.slice(2).length ? process.argv.slice(2) : ['n5', 'n4'];
 const globalSeen = new Map();
 
 for (const lvl of checkLevels) {
@@ -91,6 +91,9 @@ if (checkLevels.includes('n5') && checkLevels.includes('n4')) {
   const aku = all.find(x => x.w === '開く' && x.r === 'あく');
   const hiraku = all.find(x => x.w === '開く' && x.r === 'ひらく');
   assert(!!aku && !!hiraku && aku.id !== hiraku.id, 'N5+N4 同形异读「開く(あく)/(ひらく)」独立存在且 ID 不同');
+  const n5Keys = new Set(n5Words.map(x => `${x.w}|${x.r}`));
+  const xDups = n4Words.filter(x => n5Keys.has(`${x.w}|${x.r}`));
+  assert(xDups.length === 0, `N5 与 N4 无跨级重复 (w,r) 键 (${xDups.length})`);
 }
 
 // 检查 Tatoeba 音频清单仅含开放许可（无 NC/ND）
@@ -104,6 +107,21 @@ const badLic = audEntries.filter(([, v]) => {
   return !lic || lic.includes('nc') || lic.includes('nd');
 });
 assert(badLic.length === 0, `音频清单 ${audEntries.length} 条全部符合开放许可（0 NC/ND）`);
+
+// 验证 app.js 在日语切换时懒加载 ja_audio_manifest.js 且离线不报错
+const appSrc = fs.readFileSync(path.join(ROOT, 'www', 'app.js'), 'utf8');
+assert(appSrc.includes("sc.src = 'decks/ja_audio_manifest.js'") && appSrc.includes("if (activeLang === 'ja') loadJaAudioManifest()"),
+  'app.js 按需懒加载 ja_audio_manifest.js（英语首屏零额外请求）');
+if (audEntries.length > 0) {
+  const sampleExKey = audEntries[0][0];
+  const sampleTid = Number(sampleExKey.replace(/^ex:/, ''));
+  const fakeEnv = { navigator: { onLine: false }, Audio: function () { throw new Error('should not fetch offline'); } };
+  new Function('window', fs.readFileSync(path.join(ROOT, 'www', 'audio.js'), 'utf8'))(fakeEnv);
+  fakeEnv.VocabAudio.registerAudioManifest('ja', audMap);
+  const res = fakeEnv.VocabAudio.speakExample({ ja: 'テスト', jaRead: 'テスト', tatoebaId: sampleTid }, 'ja', { offlineOnly: true });
+  assert(!res.ok && res.source === 'unavailable' && res.fallbackText === 'テスト',
+    `离线模式跳过远程 Tatoeba 音频 (${sampleExKey}) 并回退至假名文本`);
+}
 
 console.log(fails ? `\nJLPT 数据质量测试 ${fails} 项失败` : `\nJLPT ${checkLevels.map(s => s.toUpperCase()).join('+')} 数据质量测试全部通过`);
 process.exit(fails ? 1 : 0);

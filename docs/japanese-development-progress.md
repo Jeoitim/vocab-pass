@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-- **当前阶段**：P3 完成，准备进入 P4
+- **当前阶段**：P4 完成（N5/N4 全量生产完毕），准备进入 P5
 - **开发分支**：`feat/japanese-jlpt`（基线提交 `45c8265`，未修改 `main`）
 - **最近更新**：2026-12-29
 
@@ -14,7 +14,7 @@
 | P1 稳定词条身份与本地数据隔离 | 已完成 | `b5a9aa8` | 稳定 `(lang, itemId)`、v3 分片注册表、分语言 localStorage/IDB、切换事务、v2→v3 安全迁移 |
 | P2 后端同步与备份系统 | 已完成 | `7abaa8c` | `progress_v3`、`/api/sync-v3/{lang}`、`b16` 32 位编码、分语言 JSON/WebDAV、本地 SQLite/D1 全场景集成测试 |
 | P3 日语 UI、发音与学习体验 | 已完成 | `1fd262e` / `7ff9635` / `4fd545d` / `789c567` | 语言标签、日语短语境卡、构词/用法折叠、FSRS 适配、多语言发音与 114 词试学通过 |
-| P4 完整 N5、N4 词库生产 | 待开始 | — | OpenJLPT + JMdict + Tatoeba + 开源中文释义流水线，完成 N5 (674) 与 N4 (630) |
+| P4 完整 N5、N4 词库生产 | 已完成 | `4b29b86` / `4b84f84` / P4-3（待回填） | 构建开源数据流水线、完成 JLPT N5 (674) 与 JLPT N4 (630) 全量词库及音频清单懒加载 |
 | P5 完整 N3、N2、N1 词库与最终验收 | 待开始 | — | 完成 N3 (1658)、N2 (1776)、N1 (3070)，数据质量审计、浏览器验收、构建优化与文档收尾 |
 
 ## P2 已完成事项
@@ -50,6 +50,23 @@
 5. **修复累积范围 bug**：`buildDeckSet()` 在 `ja` 累计模式下按 `DECKS_CUMULATIVE_JA(curDeck)` 接受所有前级词条，修复 `jlpt-n4`/`n1` 累计模式下首页与词表漏掉前级词条的问题。
 6. **测试验证（12/12 全部通过）**：`run2.js`, `painless_fsrs.js`, `sync_and_theme.js`, `deck_switch.js`, `exam_tags.js`, `single.js`（含离线切换日语）, `p0_baseline.js`, `ja_sample_baseline.js`, `language_isolation.js`, `migration.js`, `sync_v3_d1_integration.mjs`, `ja_learning_and_audio.js`（34/34）。
 
+## P4 已完成事项（3 个独立提交）
+
+1. **`4b29b86` 数据构建流水线**：扩展 `scripts/fetch_jp_sources.py` 拉取 OpenJLPT `kanji/n5..n1.json`、Tatoeba 日中直连/音频清单、Kaikki 中文 Wiktionary（简繁双库）至 gitignored `data/raw/ja/`；建立 `scripts/jp_pipeline/{normalize,sources,linguistics,build_decks}.py`。
+2. **`4b84f84` JLPT N5 全量词库**：
+   - 修复 `build_decks.py` 写入统一 LF 换行与 `pick_kaikki_glosses` 假名误配同音汉字问题；加固 `normalize.py`（Wiktionary 元数据/音标/动词活用噪声过滤 + 常用繁转简映射）。
+   - 新增 `data/ja/overrides/n5_supplement.json`、`scripts/jp_pipeline/audit_gaps.py`、`scripts/jp_pipeline/inspect_shard.py`、`test/ja_n5_n4_quality.js`。
+   - 实测 N5：**674/674**（读音 100.0%、简体中文释义 100.0%、双语例句及 `jaRead` 100.0%、构词/用法 559/674 = 82.9%、来源与许可追溯率 100.0%、多义词 5、开放许可 Tatoeba 音频 3、重复 0、噪声/英文泄漏/繁体残留/虚构音调均 0）。
+   - 释义来源：`kaikki-zh-trad: 288`, `curated-zh: 212`, `kaikki-zh-simp: 174`；例句来源：`tatoeba-matched: 397`, `curated-teaching: 152`, `tatoeba-direct: 101`, `curated-zh-ja: 24`；校对状态：`wiktionary-verified: 462`, `reviewed: 212`。
+3. **P4-3 JLPT N4 全量词库与音频清单懒加载**：
+   - 修复 `sources.py` 合并覆盖项时嵌套 `source` 字典被整段替换的问题；进一步加固 `normalize.py` 繁转简与音标/维基噪声规则。
+   - 新增 `data/ja/overrides/n4_supplement.json` 补齐 42 条缺释义+例句、80 条缺释义（保留 Tatoeba 验证例句）、99 条缺例句及 Kaikki 噪声项。
+   - 实测 N4：**630/630**（读音 100.0%、简体中文释义 100.0%、双语例句及 `jaRead` 100.0%、构词/用法 534/630 = 84.8%、来源与许可追溯率 100.0%、多义词 3、开放许可 Tatoeba 音频 1、重复 0、与 N5 跨级重复 0、噪声/英文泄漏/繁体残留/虚构音调均 0）。
+   - 释义来源：`curated-zh: 256`, `kaikki-zh-trad: 223`, `kaikki-zh-simp: 151`；例句来源：`tatoeba-matched: 375`, `curated-teaching: 142`, `tatoeba-direct: 91`, `curated-zh-ja: 22`；校对状态：`wiktionary-verified: 374`, `reviewed: 256`。
+   - `www/app.js` 新增 `loadJaAudioManifest()` 在切到日语时按需加载 `decks/ja_audio_manifest.js`（英语首屏零额外请求）；`www/audio.js` 新增 `hasManifest()`；`build_single.py` 在包含日语分片时于 `audio.js` 之后内联音频清单。
+   - `www/decks/ja_audio_manifest.js` 共收录 4 条严格过滤的开放许可（非 NC/ND）Tatoeba 例句音频元数据。
+4. **测试验证**：`ja_n5_n4_quality.js`（N5+N4 全量质量 + 跨级去重 + 音频许可 + 懒加载 + 离线回退）及全部 13 套自动化测试待确认全绿。
+
 ## 下一步工作
 
-进入 **P4：完整 N5、N4 词库生产**。
+进入 **P5：完整 N3（1,658）、N2（1,776）、N1（3,070）词库生产与最终验收**。

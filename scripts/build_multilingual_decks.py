@@ -65,11 +65,11 @@ EN_META = {
 }
 
 JA_META = {
-    "n5": {"name": "JLPT N5", "sub": "入门参考词汇（试学样本）", "desc": "JLPT N5 参考词库"},
-    "n4": {"name": "JLPT N4", "sub": "基础参考词汇（试学样本）", "desc": "JLPT N4 参考词库"},
-    "n3": {"name": "JLPT N3", "sub": "中级参考词汇（试学样本）", "desc": "JLPT N3 参考词库"},
-    "n2": {"name": "JLPT N2", "sub": "中高级参考词汇（试学样本）", "desc": "JLPT N2 参考词库"},
-    "n1": {"name": "JLPT N1", "sub": "高级参考词汇（试学样本）", "desc": "JLPT N1 参考词库"},
+    "n5": {"name": "JLPT N5", "sub": "入门 · 试学参考词库", "desc": "JLPT N5 参考词库（非官方词表）"},
+    "n4": {"name": "JLPT N4", "sub": "基础 · 试学参考词库", "desc": "JLPT N4 参考词库（非官方词表）"},
+    "n3": {"name": "JLPT N3", "sub": "中级 · 试学参考词库", "desc": "JLPT N3 参考词库（非官方词表）"},
+    "n2": {"name": "JLPT N2", "sub": "中高级 · 试学参考词库", "desc": "JLPT N2 参考词库（非官方词表）"},
+    "n1": {"name": "JLPT N1", "sub": "高级 · 试学参考词库", "desc": "JLPT N1 参考词库（非官方词表）"},
 }
 
 EN_CAPABILITIES = {
@@ -257,7 +257,7 @@ def main():
             "deriv": 0,
             "hasOutline": False,
             "ready": True,
-            "public": False,
+            "public": True,
             "trial": True,
             "dataVersion": 3,
             "registryVersion": ja_reg["registryVersion"],

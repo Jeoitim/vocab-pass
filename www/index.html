@@ -134,7 +134,7 @@
   <section class="view" id="view-home">
     <div class="hero">
       <div class="hero-num"><span id="home-done">0</span><small id="home-total">/ 0</small></div>
-      <div class="hero-label">已过完的大纲词</div>
+      <div class="hero-label" id="home-hero-label">已过完的大纲词</div>
       <div class="bar big"><i id="home-bar"></i></div>
       <div class="hero-sub" id="home-sub">加载中…</div>
     </div>
@@ -279,7 +279,14 @@
         </div>
         <div class="card-badges" id="card-badges"></div>
         <div class="exam-tags" id="card-exam"></div>
+        <div class="ja-reading" id="card-reading" hidden></div>
         <div class="word" id="card-word">—</div>
+        <div class="ja-context" id="card-context" hidden></div>
+        <div class="ja-card-tools" id="card-ja-tools" hidden>
+          <button class="ja-tool-btn" id="btn-ja-reading" type="button">看读音</button>
+          <button class="ja-tool-btn" id="btn-ja-speak" type="button">听发音</button>
+        </div>
+        <div class="ja-audio-note" id="card-audio-note" hidden></div>
         <div class="phon" id="card-phon"></div>
         <div class="reveal-hint" id="reveal-hint">轻点卡片看释义 · 左右滑动切换单词</div>
 
@@ -406,8 +413,8 @@
         <button class="chip" data-fmt="csv">表格文件</button>
       </div>
       <div class="row-between">
-        <label class="switch"><input type="checkbox" id="exp-rare"><span>含熟词生义</span></label>
-        <label class="switch"><input type="checkbox" id="exp-form"><span>含词形变化</span></label>
+        <label class="switch"><input type="checkbox" id="exp-rare"><span id="exp-opt-1-label">含熟词生义</span></label>
+        <label class="switch"><input type="checkbox" id="exp-form"><span id="exp-opt-2-label">含词形变化</span></label>
       </div>
       <div class="row-gap">
         <button class="btn primary" id="btn-download">导出文件</button>
@@ -468,7 +475,7 @@
 
     <!-- 多端同步 -->
     <div class="panel">
-      <div class="panel-head"><h3>多端同步</h3><span class="hint" id="sync-state">未开启</span></div>
+      <div class="panel-head"><h3>多端同步<span class="hint" id="sync-lang-label" style="font-weight:400;margin-left:6px">（英语）</span></h3><span class="hint" id="sync-state">未开启</span></div>
       <div class="hint" style="margin-bottom:10px">
         无需注册账号：生成一串同步码并在另一台设备输入（或打开配对链接）即可自动同步，离线过词后联网也会自动合并进度。
       </div>
@@ -499,7 +506,25 @@
       <label class="switch"><input type="checkbox" id="set-auto-speak"><span>翻卡时自动朗读</span></label>
       <label class="switch"><input type="checkbox" id="set-hide-ex"><span>默认折叠例句（点开释义后手动展开）</span></label>
       <label class="switch"><input type="checkbox" id="set-hide-known"><span>「全部重过」时跳过已熟悉的词</span></label>
-      <div class="field">
+      <div class="ja-settings-block" id="ja-settings-block" hidden>
+        <div class="field" style="margin-top:8px">
+          <span>假名显示</span>
+          <select id="set-ja-reading">
+            <option value="auto">新词显示振假名</option>
+            <option value="always">始终显示假名</option>
+            <option value="hide">默认隐藏读音</option>
+          </select>
+        </div>
+        <div class="field" style="margin-top:8px">
+          <span>日语声音</span>
+          <select id="set-ja-voice">
+            <option value="">自动选择本地日语声音</option>
+          </select>
+        </div>
+        <label class="switch" style="margin-top:4px"><input type="checkbox" id="set-ja-online"><span>允许使用在线日语语音（需联网）</span></label>
+        <label class="switch"><input type="checkbox" id="set-ja-speak-ex"><span>展开释义时自动朗读例句</span></label>
+      </div>
+      <div class="field" style="margin-top:8px">
         <span>正文字号</span>
         <input type="range" id="set-font" min="16" max="28" step="1" value="22">
       </div>
@@ -512,7 +537,7 @@
       <div class="row-gap wrap">
         <button class="btn" id="btn-backup">导出进度备份</button>
         <button class="btn ghost" id="btn-restore">恢复进度</button>
-        <button class="btn ghost" id="btn-reset">清空全部进度</button>
+        <button class="btn ghost" id="btn-reset">清空英语进度</button>
       </div>
       <div class="hint" style="margin-top:10px">
         学习进度会自动保存在当前设备，换设备前可随时导出备份文件。
@@ -554,6 +579,7 @@
         <b>雅思：</b>六级词库 + 雅思高频核心词与派生词形（共 14808 词）。<br>
         <b>托福：</b>六级词库 + 托福高频核心词与派生词形（共 16205 词）。<br>
         <b>GRE：</b>六级词库 + GRE 核心词与派生词形（共 18437 词）。<br>
+        <b>日语 JLPT 参考词库：</b>JLPT 官方不公布现行分级词表，日语 N5–N1 均标注为参考词库；词条索引参考 OpenJLPT（CC BY-SA 4.0）与 JMdict / KANJIDIC2（EDRDG），例句与中文释义逐条标注来源与许可，绝不编造音调标记。英语与日语学习进度完全独立保存与同步。<br>
         <b>释义与例句：</b>结合历年真题与高频语境整理逐义项释义、熟词生义提示与双语例句；切换词库时已学进度自动保留。<br>
         <b>数据隐私：</b>默认保存在当前设备；开启多端同步后仅同步学习进度与词库范围，外观与主题设置各自设备独立保存。
       </div>

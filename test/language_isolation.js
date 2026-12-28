@@ -73,11 +73,16 @@ function createEnv(sharedLS, sharedIDB, scriptDelayMs) {
   assert(!!T, '暴露 __VP_TEST__ 隔离测试接口');
   assert(T.getActiveLang() === 'en', '初始语言为英语 (en)');
 
-  // 0. 检查公共弹窗在 P1 不提前开放日语词库
+  // 0. 检查词库弹窗提供独立的 [英语][日语] 标签，切换预览不改变当前语言
   w.document.querySelector('#deck-pill').click();
-  const pickerItems = [...w.document.querySelectorAll('#deck-sheet .deck-item')];
-  assert(pickerItems.length === 6 && pickerItems.every(el => !el.dataset.id.startsWith('jlpt-')),
-    'P1 阶段公开词库弹窗仅展示英语 6 库，日语保持隐藏门控');
+  const pickerTabs = [...w.document.querySelectorAll('#deck-sheet .lang-tab')];
+  const enItems = [...w.document.querySelectorAll('#deck-sheet .deck-item')];
+  assert(pickerTabs.length === 2 && enItems.length === 6 && enItems.every(el => el.dataset.lang === 'en'),
+    '词库弹窗包含 [英语][日语] 标签且英语标签展示 6 库');
+  pickerTabs.find(b => b.dataset.lang === 'ja').click();
+  const jaItems = [...w.document.querySelectorAll('#deck-sheet .deck-item')];
+  assert(jaItems.length === 5 && jaItems.every(el => el.dataset.lang === 'ja') && T.getActiveLang() === 'en',
+    '点击日语标签预览 5 级词库，不改动当前学习语言 (en)');
   w.document.querySelector('#deck-sheet .modal-close').click();
 
   // 1. 注入同词面 "AI" 到两边测试用相同编号 id=42 的词条，验证 en:0/42 与 ja:0/42 完全隔离

@@ -131,12 +131,19 @@
   const inDeck = id => deckSet.has(+id);
 
   /* ---------------- 状态（设备公共设置 vs 分语言学习进度完全隔离） ---------------- */
+  const JA_LEVEL_ORDER = ['jlpt-n5', 'jlpt-n4', 'jlpt-n3', 'jlpt-n2', 'jlpt-n1'];
+  const jaDeckIndex = id => JA_LEVEL_ORDER.indexOf(id);
+  const DECKS_CUMULATIVE_JA = id => {
+    const idx = jaDeckIndex(id);
+    return idx >= 0 ? JA_LEVEL_ORDER.slice(0, idx + 1) : [id];
+  };
   const DEVICE_DEF = {
     v: SCHEMA,
     lang: 'en',
     phon: true, autoSpeak: false, hideEx: false,
     font: 22, theme: 'auto', bg: 'desk', deskTod: 'auto',
     bgBlur: 0, bgShade: 30,
+    jaReadingMode: 'auto', jaVoiceName: '', jaAllowOnlineVoice: false, jaSpeakExample: false,
     updated: 0
   };
   const LANG_SETTINGS_DEF = lang => ({
@@ -165,7 +172,7 @@
       updated: 0
     };
   }
-  const DEVICE_KEYS = ['phon', 'autoSpeak', 'hideEx', 'font', 'theme', 'bg', 'deskTod', 'bgBlur', 'bgShade'];
+  const DEVICE_KEYS = ['phon', 'autoSpeak', 'hideEx', 'font', 'theme', 'bg', 'deskTod', 'bgBlur', 'bgShade', 'jaReadingMode', 'jaVoiceName', 'jaAllowOnlineVoice', 'jaSpeakExample'];
   const LANG_SETTING_KEYS = ['deck', 'scope', 'pmode', 'painlessDeriv', 'kind', 'round', 'limit', 'order', 'skipKnown'];
 
   let storageStatus = { ls: false, idb: false, savedAt: 0, bytes: 0, err: '' };
@@ -954,14 +961,74 @@
   const sel = { kind: 'base', round: 'fresh', limit: 20, order: 'rand', pmode: 'mix', painlessDeriv: true };
   const PMODE_LABEL = { mix: '无痛混合', review: '优先复习', new: '优先新词' };
 
+  function adaptUIForActiveLang() {
+    const isJa = activeLang === 'ja';
+    const langTxt = isJa ? '日语' : '英语';
+    // 手动筛选标签按语言适配
+    const kindChips = $('#chips-kind');
+    if (kindChips && kindChips.dataset.lang !== activeLang) {
+      kindChips.dataset.lang = activeLang;
+      kindChips.innerHTML = isJa
+        ? `<button class="chip active" data-kind="base">全部参考词</button>` +
+          `<button class="chip" data-kind="homograph">同形异读</button>` +
+          `<button class="chip" data-kind="trans">自他·复合</button>` +
+          `<button class="chip" data-kind="poly">多义·易混</button>`
+        : `<button class="chip active" data-kind="base">仅大纲词</button>` +
+          `<button class="chip" data-kind="all">全部词（含派生）</button>` +
+          `<button class="chip" data-kind="sense">仅熟词生义</button>` +
+          `<button class="chip" data-kind="deriv">仅派生词</button>`;
+      if (isJa && !['base', 'homograph', 'trans', 'poly'].includes(sel.kind)) sel.kind = 'base';
+      if (!isJa && !['base', 'all', 'sense', 'deriv'].includes(sel.kind)) sel.kind = 'base';
+    }
+    // 词表筛选与搜索占位符
+    const searchEl = $('#list-search');
+    if (searchEl) {
+      searchEl.placeholder = isJa ? '搜索汉字 / 假名 / 异体 / 中文释义' : '搜索单词 / 中文释义';
+    }
+    const filterChips = $('#chips-filter');
+    if (filterChips && filterChips.dataset.lang !== activeLang) {
+      filterChips.dataset.lang = activeLang;
+      filterChips.innerHTML = isJa
+        ? `<button class="chip active" data-filter="all">全部</button>` +
+          `<button class="chip" data-filter="known">熟悉</button>` +
+          `<button class="chip" data-filter="vague">认识</button>` +
+          `<button class="chip" data-filter="unknown">困难</button>` +
+          `<button class="chip" data-filter="fresh">未学</button>` +
+          `<button class="chip" data-filter="homograph">同形异读</button>` +
+          `<button class="chip" data-filter="trans">自他·复合</button>`
+        : `<button class="chip active" data-filter="all">大纲全部</button>` +
+          `<button class="chip" data-filter="known">熟悉</button>` +
+          `<button class="chip" data-filter="vague">认识</button>` +
+          `<button class="chip" data-filter="unknown">困难</button>` +
+          `<button class="chip" data-filter="fresh">未学</button>` +
+          `<button class="chip" data-filter="sense">熟词生义</button>` +
+          `<button class="chip" data-filter="deriv">拓展派生词</button>`;
+      listState.filter = 'all';
+    }
+    // 导出选项文案
+    if ($('#exp-opt-1-label')) $('#exp-opt-1-label').textContent = isJa ? '含构词与用法' : '含熟词生义';
+    if ($('#exp-opt-2-label')) $('#exp-opt-2-label').textContent = isJa ? '含来源信息' : '含词形变化';
+    // 设置页明确语言归属
+    if ($('#sync-lang-label')) $('#sync-lang-label').textContent = `（${langTxt}）`;
+    if ($('#btn-reset')) $('#btn-reset').textContent = `清空${langTxt}进度`;
+    if ($('#ja-settings-block')) $('#ja-settings-block').hidden = !isJa;
+  }
+
   function poolFor(kind, round) {
     const out = [];
     for (const i of deckSet) {
       const x = wordById(i);
       if (!x) continue;
-      if (kind === 'base' && x.k !== 'b') continue;
-      if (kind === 'deriv' && x.k !== 'd') continue;
-      if (kind === 'sense' && !(x.k === 'b' && x.y)) continue;
+      if (activeLang === 'ja') {
+        const tags = x.tags || [];
+        if (kind === 'homograph' && !tags.includes('homograph')) continue;
+        if (kind === 'trans' && !tags.includes('transitivity_pair') && !tags.includes('compound_verb')) continue;
+        if (kind === 'poly' && !tags.includes('polysemous') && !tags.includes('false_friend')) continue;
+      } else {
+        if (kind === 'base' && x.k !== 'b') continue;
+        if (kind === 'deriv' && x.k !== 'd') continue;
+        if (kind === 'sense' && !(x.k === 'b' && x.y)) continue;
+      }
       const m = markOf(i);
       if (round === 'fresh' && m) continue;
       if (round === 'weak' && m !== 2 && m !== 3) continue;
@@ -975,9 +1042,11 @@
 
   function updateCounts() {
     const c = counts();
+    const isJa = activeLang === 'ja';
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     set('st-known', c.known); set('st-vague', c.vague); set('st-unknown', c.unknown); set('st-fresh', c.fresh);
     set('home-done', c.marked); set('home-total', '/ ' + c.total);
+    set('home-hero-label', isJa ? '已过完的参考词' : '已过完的大纲词');
     const bar = document.getElementById('home-bar');
     if (bar) bar.style.width = (c.total ? (c.marked / c.total * 100) : 0).toFixed(2) + '%';
     const sub = document.getElementById('home-sub');
@@ -991,7 +1060,11 @@
         : '不计入必备大纲进度，点击查看拓展词表';
     }
     const bonusCard = document.getElementById('deriv-bonus-card');
-    if (bonusCard) bonusCard.hidden = c.derivTotal === 0;
+    if (bonusCard) bonusCard.hidden = isJa || c.derivTotal === 0;
+    const derivSwitch = document.querySelector('.painless-deriv-switch');
+    if (derivSwitch) derivSwitch.hidden = isJa;
+    if (document.body) document.body.dataset.lang = activeLang;
+    adaptUIForActiveLang();
   }
 
   function syncScopeFromSettings() {
@@ -1020,12 +1093,19 @@
 
     const ps = painlessStats();
     const hintParts = [];
-    if (ps.due) hintParts.push(`待巩固大纲 ${ps.due} 词`);
-    if (ps.fresh) hintParts.push(`未学大纲 ${ps.fresh} 词`);
-    if (sel.painlessDeriv) hintParts.push('穿插关联派生词');
+    if (activeLang === 'ja') {
+      if (ps.due) hintParts.push(`待巩固 ${ps.due} 词`);
+      if (ps.fresh) hintParts.push(`未学 ${ps.fresh} 词`);
+      const scopeTxt = S.settings.scope === 'cumulative' && curDeck !== 'jlpt-n5' ? '含前级复习' : '本级新增';
+      hintParts.push(scopeTxt);
+    } else {
+      if (ps.due) hintParts.push(`待巩固大纲 ${ps.due} 词`);
+      if (ps.fresh) hintParts.push(`未学大纲 ${ps.fresh} 词`);
+      if (sel.painlessDeriv) hintParts.push('穿插关联派生词');
+    }
     $('#start-hint').textContent = hintParts.length
       ? `${PMODE_LABEL[sel.pmode]} · ${hintParts.join(' · ')}`
-      : '大纲词都过了一遍，随时可以继续轻松复习';
+      : '词条都过了一遍，随时可以继续轻松复习';
 
     const mn = poolFor(sel.kind, sel.round).length;
     const mHint = $('#manual-hint');
@@ -1140,7 +1220,7 @@
 
   function startPainlessSession(pmode) {
     const mode = pmode || S.settings.pmode || 'mix';
-    const withDeriv = S.settings.painlessDeriv !== false;
+    const withDeriv = activeLang === 'en' && S.settings.painlessDeriv !== false;
     const lim = sel.limit > 0 ? Math.min(500, sel.limit) : 20;
     const ids = buildPainlessPool(mode, lim, withDeriv);
     if (!ids.length) { toast('当前词库还没有可过词汇'); return; }
@@ -1172,7 +1252,11 @@
     S.session = null; save(true); renderHome(); toast('已丢弃上一轮');
   });
 
-  const labelOf = k => ({ all: '全部词', base: '大纲词', deriv: '派生词', sense: '熟词生义' })[k] || '全部词';
+  const labelOf = k => ({
+    all: '全部词', base: activeLang === 'ja' ? '全部参考词' : '大纲词',
+    deriv: '派生词', sense: '熟词生义',
+    homograph: '同形异读', trans: '自他·复合', poly: '多义·易混'
+  })[k] || '全部词';
   const labelOf2 = r => ({ fresh: '新词', weak: '认识+困难', vague: '认识', unknown: '困难', review: '重过' })[r] || r;
 
   function orderPool(arr, order) {
@@ -1926,27 +2010,47 @@
   const listState = { filter: 'all', q: '', shown: 80 };
   let listRows = [];
 
+  // 片假名 -> 平假名归一化，便于日语假名检索互通
+  function normalizeKana(str) {
+    return String(str || '').toLowerCase().replace(/[\u30a1-\u30f6]/g, ch =>
+      String.fromCharCode(ch.charCodeAt(0) - 0x60)
+    );
+  }
+
   function renderList(reset) {
     if (reset) { listState.shown = 80; }
+    const isJa = activeLang === 'ja';
     const q = listState.q.trim().toLowerCase();
+    const qKana = isJa ? normalizeKana(q) : '';
     let arr = [];
-    const sourceSet = listState.filter === 'deriv' ? derivSet : (q ? deckSet : baseSet);
+    const sourceSet = (!isJa && listState.filter === 'deriv') ? derivSet : (q || isJa ? deckSet : baseSet);
     for (const i of sourceSet) {
       const x = wordById(i);
       if (!x) continue;
       const m = markOf(i);
+      const tags = x.tags || [];
       if (listState.filter === 'known' && m !== 1) continue;
       if (listState.filter === 'vague' && m !== 2) continue;
       if (listState.filter === 'unknown' && m !== 3) continue;
       if (listState.filter === 'fresh' && m !== 0) continue;
       if (listState.filter === 'sense' && !x.y) continue;
+      if (listState.filter === 'homograph' && !tags.includes('homograph')) continue;
+      if (listState.filter === 'trans' && !tags.includes('transitivity_pair') && !tags.includes('compound_verb')) continue;
       if (q) {
-        const hay = [x.w, x.r || '', x.m || '', Array.isArray(x.alt) ? x.alt.join(' ') : ''].join(' ').toLowerCase();
-        if (!hay.includes(q)) continue;
+        const hayParts = [x.w, x.r || '', x.m || '', Array.isArray(x.alt) ? x.alt.join(' ') : ''];
+        if (isJa && Array.isArray(x.s)) for (const s of x.s) { if (s.c) hayParts.push(s.c); }
+        const hay = hayParts.join(' ').toLowerCase();
+        if (!hay.includes(q) && (!isJa || !normalizeKana(hay).includes(qKana))) continue;
       }
       arr.push(i);
     }
-    arr.sort((a, b) => ((wordById(a) || {}).w || '').toLowerCase().localeCompare(((wordById(b) || {}).w || '').toLowerCase()));
+    arr.sort((a, b) => {
+      const wa = wordById(a) || {};
+      const wb = wordById(b) || {};
+      const ka = isJa ? (wa.r || wa.w || '') : (wa.w || '').toLowerCase();
+      const kb = isJa ? (wb.r || wb.w || '') : (wb.w || '').toLowerCase();
+      return ka.localeCompare(kb, isJa ? 'ja' : 'en');
+    });
     listRows = arr;
     $('#list-info').innerHTML = `<span>共 ${arr.length} 个${arr.length > listState.shown ? '（显示前 ' + listState.shown + '）' : ''}</span>` +
       (arr.length ? `<button class="mini" id="list-train">过这一批 →</button>` : '');
@@ -1958,6 +2062,22 @@
   function liHTML(i) {
     const x = wordById(i), m = markOf(i);
     if (!x) return '';
+    if (activeLang === 'ja') {
+      const showR = x.r && x.r !== x.w;
+      const lvl = (x.level || '').toUpperCase();
+      return `<div class="li" data-i="${i}">
+      <span class="dot ${m ? MARK_CLS[m] : ''}"></span>
+      <div class="li-main">
+        <div class="li-w ja-font">${esc(x.w)}${showR ? `<span class="li-r">${esc(x.r)}</span>` : ''}${lvl ? `<em>${esc(lvl)}</em>` : ''}${(x.tags || []).includes('homograph') ? '<em style="color:var(--warn)">异读</em>' : ''}</div>
+        <div class="li-m">${esc(x.m || '')}</div>
+      </div>
+      <div class="li-act">
+        <button data-m="1" class="${m === 1 ? 'on known' : ''}" title="熟悉">熟</button>
+        <button data-m="2" class="${m === 2 ? 'on vague' : ''}" title="认识">认</button>
+        <button data-m="3" class="${m === 3 ? 'on unknown' : ''}" title="困难">难</button>
+      </div>
+    </div>`;
+    }
     return `<div class="li" data-i="${i}">
       <span class="dot ${m ? MARK_CLS[m] : ''}"></span>
       <div class="li-main">
@@ -2089,11 +2209,72 @@
   }
 
   function buildText(set, fmt, opt) {
-    const ids = exportList(set).sort((a, b) => ((wordById(a) || {}).w || '').toLowerCase().localeCompare(((wordById(b) || {}).w || '').toLowerCase()));
+    const isJa = activeLang === 'ja';
+    const ids = exportList(set).sort((a, b) => {
+      const wa = wordById(a) || {}, wb = wordById(b) || {};
+      return isJa
+        ? (wa.r || wa.w || '').localeCompare(wb.r || wb.w || '', 'ja')
+        : (wa.w || '').toLowerCase().localeCompare((wb.w || '').toLowerCase());
+    });
     const name = { weak: '认识+困难', unknown: '困难', vague: '认识', known: '熟悉', marked: '已标记' }[set];
     const d = new Date();
     const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     if (!ids.length) return '';
+
+    if (isJa) {
+      const withMorph = opt.rare !== false;
+      const withSrc = opt.form !== false;
+      if (fmt === 'word') return ids.map(i => {
+        const x = wordById(i) || {};
+        return x.r && x.r !== x.w ? `${x.w}（${x.r}）` : (x.w || '');
+      }).join('\n');
+      if (fmt === 'csv') {
+        const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+        const rows = ['表记,读音,级别,标记,词性,释义,例句,来源'];
+        for (const i of ids) {
+          const x = wordById(i);
+          if (!x) continue;
+          const exs = [];
+          for (const s of (x.s || [])) {
+            for (const e of (s.e || [])) { if (e.ja && e.zh) exs.push(`${e.ja} || ${e.zh}`); }
+          }
+          const src = withSrc ? `${(x.source && x.source.headword) || ''} / ${x.license || ''}` : '';
+          rows.push([x.w, x.r || '', (x.level || '').toUpperCase(), MARK[markOf(i)], x.pos || '', x.m || '', exs.slice(0, 2).join(' / '), src].map(q).join(','));
+        }
+        return '\ufeff' + rows.join('\n');
+      }
+      const dkName = (deckOf(curDeck) || {}).name || 'JLPT';
+      const lines = [`# 日语参考词汇（${dkName}）· ${name}（${ids.length} 词）  ${date}`, ''];
+      let n = 0;
+      for (const i of ids) {
+        const x = wordById(i);
+        if (!x) continue;
+        n++;
+        lines.push(`${n}. ${x.w}${x.r && x.r !== x.w ? '（' + x.r + '）' : ''}  [${(x.level || '').toUpperCase()}]`);
+        if (fmt === 'brief') {
+          lines.push(`   ${x.pos ? x.pos + ' · ' : ''}${x.m || ''}`);
+          lines.push('');
+          continue;
+        }
+        lines.push(`   ${x.pos ? x.pos + ' · ' : ''}${x.m || ''}`);
+        for (const s of (x.s || [])) {
+          lines.push(`   - ${s.c}`);
+          for (const e of (s.e || []).slice(0, 1)) {
+            lines.push(`     ${e.ja}`);
+            lines.push(`     ${e.zh}`);
+          }
+        }
+        if (withMorph && x.morph && x.morph.summary) {
+          lines.push(`   构词/用法：${x.morph.summary}`);
+        }
+        if (withSrc) {
+          lines.push(`   来源：${(x.source && x.source.headword) || 'curated'} · ${x.license || 'CC BY-SA 4.0'}`);
+        }
+        lines.push('');
+      }
+      return lines.join('\n').trim() + '\n';
+    }
+
     const withRare = opt.rare !== false;
     const withForm = opt.form !== false;
 
@@ -2205,7 +2386,9 @@
     const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `考研词汇_${name}_${stamp}.${ext}`;
+    a.download = activeLang === 'ja'
+      ? `日语词汇_${curDeck}_${name}_${stamp}.${ext}`
+      : `考研词汇_${name}_${stamp}.${ext}`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     toast('已导出 ' + exportList(expSet).length + ' 个词');
@@ -2230,9 +2413,12 @@
   function renderSettings() {
     applySettingsUI();
     const c = counts();
-    $('#data-info').innerHTML =
-      `当前词库必备大纲 ${c.total} 词 · 拓展派生 ${c.derivTotal} 词<br>` +
-      `已学大纲 <b>${c.marked}</b> 词 · 额外过完派生 <b>${c.derivMarked}</b> 词 · 最近保存：${S.updated ? new Date(S.updated).toLocaleTimeString() : '—'}`;
+    const langTxt = activeLang === 'ja' ? '日语' : '英语';
+    $('#data-info').innerHTML = activeLang === 'ja'
+      ? `当前语言：<b>${langTxt}</b> · 参考词条 ${c.total} 词<br>` +
+        `已学 <b>${c.marked}</b> 词 · 最近保存：${S.updated ? new Date(S.updated).toLocaleTimeString() : '—'}`
+      : `当前语言：<b>${langTxt}</b> · 必备大纲 ${c.total} 词 · 拓展派生 ${c.derivTotal} 词<br>` +
+        `已学大纲 <b>${c.marked}</b> 词 · 额外过完派生 <b>${c.derivMarked}</b> 词 · 最近保存：${S.updated ? new Date(S.updated).toLocaleTimeString() : '—'}`;
     syncLoadInputs();
     syncPaint();
     davPaint();
@@ -2471,6 +2657,25 @@
     });
   }
 
+  async function buildCombinedJaShard(targetDeckId, scope) {
+    if (scope !== 'cumulative' || targetDeckId === 'jlpt-n5') {
+      return loadDeckShard(targetDeckId, 'ja');
+    }
+    const ids = DECKS_CUMULATIVE_JA(targetDeckId);
+    const shards = await Promise.all(ids.map(id => loadDeckShard(id, 'ja')));
+    const seen = new Set();
+    const combined = [];
+    for (const sh of shards) {
+      for (const w of sh.words) {
+        const wid = itemIdOf(w);
+        if (wid < 0 || seen.has(wid)) continue;
+        seen.add(wid);
+        combined.push(w);
+      }
+    }
+    return { id: targetDeckId, lang: 'ja', dataVersion: 3, registryVersion: REGISTRY_VERSION, words: combined };
+  }
+
   async function switchContext(targetLang, targetDeckId, opts) {
     opts = opts || {};
     if (!ALLOWED_LANGS.has(targetLang)) {
@@ -2485,9 +2690,13 @@
 
     const langChanging = targetLang !== activeLang;
     const deckChanging = targetDeckId !== curDeck;
+    const targetScope = targetLang === 'ja'
+      ? (targetDeckId === 'jlpt-n5' ? 'level' : (opts.scope || langStates.ja.settings.scope || 'level'))
+      : 'level';
+    const scopeChanging = targetLang === 'ja' && targetScope !== (langStates.ja.settings.scope || 'level');
 
     // 切换前先强制提交旧语言待保存改动；失败则中止切换
-    if (langChanging || deckChanging) {
+    if (langChanging || deckChanging || scopeChanging) {
       if (saveTimers[activeLang]) {
         const ok = saveForLang(activeLang, true);
         if (!ok) {
@@ -2495,20 +2704,23 @@
           return false;
         }
       }
-      try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { }
+      if (window.VocabAudio) window.VocabAudio.stop();
+      else { try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { } }
       closeCardMenu(); closeWord(); closeCurveModal(); closeMasterModal();
-      cardTrack = { i: -1, shownAt: 0, revealed: false, revealedAt: 0 };
+      cardTrack = { i: -1, shownAt: 0, revealed: false, revealedAt: 0, readingRevealed: false, readingRevealedAt: 0, pausedMs: 0, pauseStartedAt: 0, audioPlays: 0, isListeningTask: false };
       swipeState = null;
     }
 
     const myGen = ++switchGen;
     let shard;
-    if (deckChanging || !deckCache.has(targetDeckId)) {
+    if (deckChanging || scopeChanging || !deckCache.has(targetDeckId) || (targetLang === 'ja' && targetScope === 'cumulative')) {
       if (!opts.silent) toast('正在加载 ' + d.name + '…');
       try {
-        shard = await loadDeckShard(targetDeckId, targetLang);
+        shard = targetLang === 'ja'
+          ? await buildCombinedJaShard(targetDeckId, targetScope)
+          : await loadDeckShard(targetDeckId, targetLang);
       } catch (e) {
-        if (myGen === switchGen && !opts.silent) toast('词库加载失败：' + e.message);
+        if (myGen === switchGen && !opts.silent) toast('词库加载失败：' + e.message + '（可重试）');
         return false;
       }
     } else {
@@ -2524,21 +2736,25 @@
     syncMeta = langSyncMetas[targetLang];
     curDeck = targetDeckId;
     S.settings.deck = targetDeckId;
+    S.settings.scope = targetScope;
     W = shard.words;
     N = W.length;
     buildDeckSet();
 
-    // 同语言切换词库时作废旧会话（跨语言切换保留原语言未完成会话！）
-    if (!langChanging && deckChanging && !opts.fromSync) S.session = null;
+    // 同语言切换词库或范围时作废旧会话（跨语言切换保留原语言未完成会话！）
+    if (!langChanging && (deckChanging || scopeChanging) && !opts.fromSync) S.session = null;
 
     saveDevice(true);
     saveForLang(targetLang, true);
-    if (!opts.fromSync && !langChanging && deckChanging) syncSettingsChanged(targetLang);
+    if (!opts.fromSync && !langChanging && (deckChanging || scopeChanging)) syncSettingsChanged(targetLang);
+    if (document.body) document.body.dataset.lang = activeLang;
+    adaptUIForActiveLang();
     syncDeckUI();
     syncPaint();
     renderHome();
     if (curView === 'list') renderList(true);
     if (curView === 'export') renderExport();
+    if (curView === 'settings') renderSettings();
     return true;
   }
 
@@ -2554,9 +2770,68 @@
     if (el) el.textContent = d.name;
     const line = document.getElementById('deck-line');
     if (line) {
-      line.innerHTML = activeLang === 'ja'
-        ? `当前词库 <b>${esc(d.name)}</b>　参考词条 ${baseSet.size} 词`
-        : `当前词库 <b>${esc(d.name)}</b>　必备大纲 ${baseSet.size} 词 · 拓展派生 ${derivSet.size} 词`;
+      if (activeLang === 'ja') {
+        const scopeTxt = S.settings.scope === 'cumulative' && curDeck !== 'jlpt-n5' ? '含前级复习' : '本级新增';
+        line.innerHTML = `当前词库 <b>${esc(d.name)}</b>（${scopeTxt}）　参考词条 ${baseSet.size} 词`;
+      } else {
+        line.innerHTML = `当前词库 <b>${esc(d.name)}</b>　必备大纲 ${baseSet.size} 词 · 拓展派生 ${derivSet.size} 词`;
+      }
+    }
+  }
+
+  // 独立预览状态：切换标签只预览，取消后原学习状态完全不变
+  const pickerPreview = { lang: 'en', scope: 'level' };
+
+  function deckProgressLabel(d) {
+    if (!d.ready) return '即将支持';
+    const lang = d.lang || 'en';
+    const st = langStates[lang];
+    if (deckCache.has(d.id)) {
+      const sh = deckCache.get(d.id);
+      let learned = 0;
+      for (const w of sh.words) {
+        if (st && st.marks && st.marks[itemIdOf(w)]) learned++;
+      }
+      if (learned > 0) return `已学 ${learned} / ${d.count}`;
+      return lang === 'ja' ? `未开始 · ${d.count} 词` : `${d.count} 词`;
+    }
+    return lang === 'ja' ? `待载入 · ${d.count} 词` : `${d.count} 词`;
+  }
+
+  function renderDeckPickerBody(el) {
+    const pLang = pickerPreview.lang;
+    el.querySelectorAll('.lang-tab').forEach(btn => {
+      const on = btn.dataset.lang === pLang;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const st = langStates[pLang];
+    const selectedDeckId = (st && st.settings && st.settings.deck) || defaultDeckForLang(pLang);
+    const list = el.querySelector('.deck-list');
+    const decks = ALL_DECKS.filter(d => d.public !== false && (d.lang || 'en') === pLang);
+    list.innerHTML = decks.map(d => {
+      const on = d.id === curDeck && pLang === activeLang;
+      const remembered = !on && d.id === selectedDeckId && pLang !== activeLang;
+      const ini = pLang === 'ja' ? d.name.replace(/^JLPT\s*/i, '') : d.name.slice(0, 1);
+      const count = deckProgressLabel(d);
+      return `<div class="deck-item ${on || remembered ? 'on' : ''} ${d.ready ? '' : 'off'}" data-id="${d.id}" data-lang="${pLang}" role="button" tabindex="0">
+        <div class="deck-ic">${esc(ini)}</div>
+        <div class="deck-tx">
+          <div class="deck-nm">${esc(d.name)}${d.ready ? '' : '<span class="tag-soon">待扩充</span>'}</div>
+          <div class="deck-sb">${esc(d.sub || '')}</div>
+        </div>
+        <div class="deck-ct">${esc(count)}</div>
+      </div>`;
+    }).join('');
+
+    const scopeBar = el.querySelector('.ja-scope-bar');
+    if (scopeBar) {
+      // 仅在日语标签下且目标不是 N5 时显示范围切换
+      const showScope = pLang === 'ja' && selectedDeckId !== 'jlpt-n5';
+      scopeBar.hidden = !showScope;
+      scopeBar.querySelectorAll('.ja-scope-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.scope === pickerPreview.scope);
+      });
     }
   }
 
@@ -2566,45 +2841,82 @@
       el = document.createElement('div');
       el.id = 'deck-sheet';
       el.className = 'modal center';
-      el.innerHTML = `<div class="modal-mask"></div><div class="modal-box">
+      el.innerHTML = `<div class="modal-mask"></div><div class="modal-box" role="dialog" aria-modal="true" aria-label="选择词库">
         <div class="modal-head">
           <div class="modal-word" style="font-size:19px">选择词库</div>
-          <div class="modal-phon" style="font-family:inherit">切换后，未过的词只来自新词库；已标记的词继续保留</div>
+          <div class="lang-tabs" role="tablist" aria-label="选择学习语言">
+            <button type="button" class="lang-tab" role="tab" data-lang="en" aria-selected="true">英语</button>
+            <button type="button" class="lang-tab" role="tab" data-lang="ja" aria-selected="false">日语</button>
+          </div>
+          <div class="lang-iso-note">英语与日语分别记录学习进度</div>
           <button class="modal-close" aria-label="关闭">✕</button>
         </div>
-        <div class="modal-body"><div class="deck-list"></div></div>
+        <div class="modal-body">
+          <div class="deck-list"></div>
+          <div class="ja-scope-bar" hidden>
+            <span>学习范围</span>
+            <div class="ja-scope-btns">
+              <button type="button" class="ja-scope-btn active" data-scope="level">本级新增</button>
+              <button type="button" class="ja-scope-btn" data-scope="cumulative">含前级复习</button>
+            </div>
+          </div>
+        </div>
       </div>`;
       document.body.appendChild(el);
-      el.querySelector('.modal-mask').addEventListener('click', () => el.classList.remove('show'));
-      el.querySelector('.modal-close').addEventListener('click', () => el.classList.remove('show'));
-      el.querySelector('.deck-list').addEventListener('click', ev => {
-        const item = ev.target.closest('.deck-item');
+      const closePicker = () => el.classList.remove('show');
+      el.querySelector('.modal-mask').addEventListener('click', closePicker);
+      el.querySelector('.modal-close').addEventListener('click', closePicker);
+
+      el.querySelector('.lang-tabs').addEventListener('click', ev => {
+        const tab = ev.target.closest('.lang-tab');
+        if (!tab) return;
+        pickerPreview.lang = tab.dataset.lang;
+        if (pickerPreview.lang === 'ja') {
+          pickerPreview.scope = langStates.ja.settings.scope || 'level';
+        }
+        renderDeckPickerBody(el);
+      });
+      el.querySelector('.lang-tabs').addEventListener('keydown', ev => {
+        if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+        ev.preventDefault();
+        const nextLang = pickerPreview.lang === 'en' ? 'ja' : 'en';
+        pickerPreview.lang = nextLang;
+        if (nextLang === 'ja') pickerPreview.scope = langStates.ja.settings.scope || 'level';
+        renderDeckPickerBody(el);
+        const btn = el.querySelector(`.lang-tab[data-lang="${nextLang}"]`);
+        if (btn) btn.focus();
+      });
+
+      el.querySelector('.ja-scope-bar').addEventListener('click', ev => {
+        const btn = ev.target.closest('.ja-scope-btn');
+        if (!btn) return;
+        pickerPreview.scope = btn.dataset.scope;
+        el.querySelectorAll('.ja-scope-btn').forEach(b => b.classList.toggle('active', b === btn));
+      });
+
+      const pickDeck = item => {
         if (!item || item.classList.contains('off')) return;
         const id = item.dataset.id;
-        el.classList.remove('show');
-        if (id !== curDeck) {
-          applyDeck(id).then(ok => {
+        const targetLang = item.dataset.lang || (deckOf(id) || {}).lang || 'en';
+        const scope = targetLang === 'ja' ? (id === 'jlpt-n5' ? 'level' : pickerPreview.scope) : 'level';
+        closePicker();
+        if (id !== curDeck || targetLang !== activeLang || (targetLang === 'ja' && scope !== (langStates.ja.settings.scope || 'level'))) {
+          switchContext(targetLang, id, { scope }).then(ok => {
             if (ok) toast('已切换到 ' + (deckOf(id) || {}).name);
           });
         }
+      };
+      el.querySelector('.deck-list').addEventListener('click', ev => pickDeck(ev.target.closest('.deck-item')));
+      el.querySelector('.deck-list').addEventListener('keydown', ev => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          pickDeck(ev.target.closest('.deck-item'));
+        }
       });
     }
-    const list = el.querySelector('.deck-list');
-    // P1 阶段仅展示已公开词库（英语六库）；日语待 P3 UI 集成后开放标签入口
-    const visibleDecks = ALL_DECKS.filter(d => d.public !== false);
-    list.innerHTML = visibleDecks.map(d => {
-      const on = d.id === curDeck;
-      const ini = d.name.slice(0, 1);
-      const count = d.ready ? `${d.count} 词` : '即将支持';
-      return `<div class="deck-item ${on ? 'on' : ''} ${d.ready ? '' : 'off'}" data-id="${d.id}">
-        <div class="deck-ic">${esc(ini)}</div>
-        <div class="deck-tx">
-          <div class="deck-nm">${esc(d.name)}${d.ready ? '' : '<span class="tag-soon">待扩充</span>'}</div>
-          <div class="deck-sb">${esc(d.sub || '')}</div>
-        </div>
-        <div class="deck-ct">${count}</div>
-      </div>`;
-    }).join('');
+    pickerPreview.lang = activeLang;
+    pickerPreview.scope = langStates.ja.settings.scope || 'level';
+    renderDeckPickerBody(el);
     el.classList.add('show');
   }
 

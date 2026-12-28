@@ -64,12 +64,12 @@ w.eval(appSrc);
   const sheet = w.document.getElementById('deck-sheet');
   assert(sheet && sheet.classList.contains('show'), '词库选择弹层打开');
   const items = w.document.querySelectorAll('#deck-sheet .deck-item');
-  const pubDecks = w.KV_DECKS.filter(d => d.public !== false);
-  assert(items.length === pubDecks.length, '列出全部 ' + items.length + ' 个公开词库');
+  const enPubDecks = w.KV_DECKS.filter(d => (d.lang || 'en') === 'en' && d.public !== false);
+  assert(items.length === enPubDecks.length, '英语标签下列出全部 ' + items.length + ' 个英语词库');
   const ready = [...items].filter(e => !e.classList.contains('off'));
-  assert(ready.length === pubDecks.filter(d => d.ready).length,
-    '可选择词库数 = 已就绪公开词库数（' + ready.length + ' 个）');
-  for (const d of pubDecks) {
+  assert(ready.length === enPubDecks.filter(d => d.ready).length,
+    '可选择词库数 = 已就绪英语词库数（' + ready.length + ' 个）');
+  for (const d of enPubDecks) {
     assert(!!d.count, '词库 ' + d.name + ' 有词数 ' + d.count);
   }
 
@@ -123,7 +123,7 @@ w.eval(appSrc);
 
   assert(errs.length === 0, '无 JS 运行时错误' + (errs.length ? '：' + errs[0] : ''));
 
-  console.log('\n词库：' + w.KV_DECKS.filter(d => d.public !== false && d.ready).map(d => d.name + ' ' + d.count + '词').join('，'));
+  console.log('\n词库：' + w.KV_DECKS.filter(d => (d.lang || 'en') === 'en' && d.ready).map(d => d.name + ' ' + d.count + '词').join('，'));
   console.log('含生义词：' + w.KV_WORDS.filter(x => x.y).length);
   console.log(fails ? `\n${fails} 项失败` : '\n全部通过');
   process.exit(fails ? 1 : 0);

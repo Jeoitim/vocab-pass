@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "description": "Japanese pronunciation and TTS audit checklist covering homographs, vowel length, geminates, palatalization, homophones, and conjugated sentences.",
+  "cases": [
+    { "id": "homograph-aku", "category": "同形异读", "word": "開く", "reading": "あく", "sentence": "ドアが開く。", "sentenceReading": "ドアがあく。", "focus": "必须读作 あく，不可误读为 ひらく" },
+    { "id": "homograph-hiraku", "category": "同形异读", "word": "開く", "reading": "ひらく", "sentence": "本を開く。", "sentenceReading": "ほんをひらく。", "focus": "必须读作 ひらく，不可误读为 あく" },
+    { "id": "homograph-ashita", "category": "同形异读", "word": "明日", "reading": "あした", "sentence": "明日、学校へ行きます。", "sentenceReading": "あした、がっこうへいきます。", "focus": "口语常用读音 あした" },
+    { "id": "homograph-asu", "category": "同形异读", "word": "明日", "reading": "あす", "sentence": "明日の会議は九時からです。", "sentenceReading": "あすのかいぎはくじからです。", "focus": "正式/书面语读音 あす，例句朗读不可读成 あした" },
+    { "id": "long-vowel-obaasan", "category": "长短音对立", "word": "おばあさん", "reading": "おばあさん", "sentence": "おばあさんは公園を散歩しています。", "sentenceReading": "おばあさんはこうえんをさんぽしています。", "focus": "长音 おばあさん（奶奶） vs 短音 おばさん（阿姨）" },
+    { "id": "long-vowel-biru", "category": "长短音对立", "word": "ビル", "reading": "ビル", "sentence": "高いビルの前でビールを飲む。", "sentenceReading": "たかいビルのまえでビールをのむ。", "focus": "短音 ビル（大楼） vs 长音 ビール（啤酒）" },
+    { "id": "geminate-kitte", "category": "促音对立", "word": "切手", "reading": "きって", "sentence": "封筒に切手を貼って、ここへ来てください。", "sentenceReading": "ふうとうにきってをはって、ここへきてください。", "focus": "促音 きって（邮票） vs 无促音 きて（来）" },
+    { "id": "palatal-byouin", "category": "拗音与直音", "word": "病院", "reading": "びょういん", "sentence": "病院の隣に美容院があります。", "sentenceReading": "びょういんのとなりにびよういんがあります。", "focus": "拗音 びょういん（医院） vs 直音 びよういん（美容院）" },
+    { "id": "homophone-hashi", "category": "同音词语境", "word": "橋 / 箸 / 端", "reading": "はし", "sentence": "橋の端で箸を落とした。", "sentenceReading": "はしのはしではしをおとした。", "focus": "合成音不作为声调权威，仅作自然语流试听" },
+    { "id": "conj-kaku-past", "category": "句中活用", "word": "書く", "reading": "かく", "sentence": "昨日、友達に手紙を書いた。", "sentenceReading": "きのう、ともだちにてがみをかいた。", "focus": "活用形 書いた 归属于原形 書く，朗读时需按 かいた 发音" },
+    { "id": "conj-iku-te", "category": "句中活用", "word": "行く", "reading": "いく", "sentence": "駅へ行ってから電車に乗る。", "sentenceReading": "えきへいってからでんしゃにのる。", "focus": "促音变 行って 需按 いって 发音，不可读作 ぎって 或 ゆって" },
+    { "id": "conj-omou-pass", "category": "句中活用", "word": "見送る", "reading": "みおくる", "sentence": "今回の採用は見送られた。", "sentenceReading": "こんかいのさいようはみおくられた。", "focus": "被动形 見送られた 保留语境，体现「暂缓/取消」义" }
+  ]
+}

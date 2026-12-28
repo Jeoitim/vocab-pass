@@ -1295,8 +1295,61 @@
   }
 
   /* ---------------- 卡片与无痛滑动交互 ---------------- */
-  let cardTrack = { i: -1, shownAt: 0, revealed: false, revealedAt: 0 };
+  let cardTrack = {
+    i: -1, shownAt: 0, revealed: false, revealedAt: 0,
+    readingRevealed: false, readingRevealedAt: 0,
+    pausedMs: 0, pauseStartedAt: 0, audioPlays: 0, isListeningTask: false
+  };
   const isPainless = () => !!(S.session && S.session.mode === 'painless');
+
+  function pauseCardTimer(now) {
+    if (!cardTrack.pauseStartedAt) cardTrack.pauseStartedAt = now || Date.now();
+  }
+  function resumeCardTimer(now) {
+    if (cardTrack.pauseStartedAt) {
+      const t = now || Date.now();
+      cardTrack.pausedMs += Math.max(0, t - cardTrack.pauseStartedAt);
+      cardTrack.pauseStartedAt = 0;
+    }
+  }
+  function effectivePausedMs(track, now) {
+    const t = now || Date.now();
+    return (track.pausedMs || 0) + (track.pauseStartedAt ? Math.max(0, t - track.pauseStartedAt) : 0);
+  }
+  // 日语无痛隐式评分：读音揭示 ≠ 词义遗忘；展开构词/来源/播放音频暂停计时；听音题播放不扣分
+  function inferJapanesePainlessRating(track, now) {
+    const t = now || Date.now();
+    const paused = effectivePausedMs(track, t);
+    const effTotal = Math.min(Math.max(0, (t - (track.shownAt || t)) - paused), 20000);
+    if (!track.revealed) {
+      if (track.readingRevealed) {
+        return { rating: effTotal < 4000 ? 3 : 2, weakReading: 1, weakMeaning: 0 };
+      }
+      return { rating: effTotal < 3500 ? 4 : 3, weakReading: 0, weakMeaning: 0 };
+    }
+    const afterBase = track.revealedAt || t;
+    const effAfter = Math.min(Math.max(0, (t - afterBase) - Math.max(0, paused - (track.pausedBeforeReveal || 0))), 20000);
+    if (effAfter < 2500 && effTotal < 5500) {
+      return { rating: 3, weakReading: track.readingRevealed ? 1 : 0, weakMeaning: 0 };
+    }
+    if (effAfter < 7000) {
+      return { rating: 2, weakReading: track.readingRevealed ? 1 : 0, weakMeaning: 0 };
+    }
+    return { rating: 1, weakReading: track.readingRevealed ? 1 : 0, weakMeaning: 1 };
+  }
+  function recordJaFsrsReview(i, outcome, now) {
+    const prev = S.fsrs[i];
+    const next = fsrsReview(prev, outcome.rating, now || Date.now());
+    if (outcome.weakReading) next.weakReading = 1;
+    else if (outcome.rating >= 3) delete next.weakReading;
+    if (outcome.weakMeaning) next.weakMeaning = 1;
+    else if (outcome.rating >= 3) delete next.weakMeaning;
+    if (prev && prev.weakUsage && outcome.rating < 3) next.weakUsage = 1;
+    S.fsrs[i] = next;
+    const autoMark = fsrsToMark(next, outcome.rating);
+    setMark(i, autoMark);
+    return { card: next, mark: autoMark };
+  }
 
   function renderCard() {
     const s = S.session;
@@ -1322,7 +1375,12 @@
     card.style.opacity = '';
     document.getElementById('card-detail').hidden = true;
 
-    cardTrack = { i, shownAt: Date.now(), revealed: false, revealedAt: 0 };
+    cardTrack = {
+      i, shownAt: Date.now(), revealed: false, revealedAt: 0,
+      readingRevealed: false, readingRevealedAt: 0,
+      pausedMs: 0, pauseStartedAt: 0, pausedBeforeReveal: 0,
+      audioPlays: 0, isListeningTask: false
+    };
 
     const total = s.ids.length;
     $('#study-bar').style.width = (s.pos / total * 100).toFixed(1) + '%';
@@ -1406,8 +1464,14 @@
     if (!cardTrack.revealed) {
       cardTrack.revealed = true;
       cardTrack.revealedAt = Date.now();
+      cardTrack.pausedBeforeReveal = effectivePausedMs(cardTrack, cardTrack.revealedAt);
     }
     if (D.autoSpeak) speak(currentWord());
+    if (activeLang === 'ja' && D.jaSpeakExample) {
+      const cw = currentWord();
+      const ex0 = cw && cw.s && cw.s[0] && cw.s[0].e && cw.s[0].e[0];
+      if (ex0) speakExample(ex0);
+    }
   }
 
   function currentWord() {
@@ -1422,11 +1486,18 @@
     const i = s.ids[s.pos];
     if (!s.visited[s.pos]) {
       const now = Date.now();
-      const dwellMs = now - (cardTrack.shownAt || now);
-      const afterRevealMs = cardTrack.revealed ? (now - (cardTrack.revealedAt || now)) : 0;
-      const rating = inferPainlessRating(dwellMs, cardTrack.revealed, afterRevealMs);
+      let rating, res;
+      if (activeLang === 'ja') {
+        const out = inferJapanesePainlessRating(cardTrack, now);
+        rating = out.rating;
+        res = recordJaFsrsReview(i, out, now);
+      } else {
+        const dwellMs = now - (cardTrack.shownAt || now);
+        const afterRevealMs = cardTrack.revealed ? (now - (cardTrack.revealedAt || now)) : 0;
+        rating = inferPainlessRating(dwellMs, cardTrack.revealed, afterRevealMs);
+        res = recordFsrsReview(i, rating, now);
+      }
       const prev = markOf(i);
-      const res = recordFsrsReview(i, rating, now);
       const rec = { i, mark: res.mark, prev, rating };
       s.visited[s.pos] = rec;
       s.results.push(rec);
@@ -1750,11 +1821,13 @@
 
     paintCurveUI(sliderVal);
     renderCurveLog();
+    pauseCardTimer();
     const modal = $('#curve-modal');
     if (modal) { modal.classList.add('show'); modal.setAttribute('aria-hidden', 'false'); }
   }
   function closeCurveModal() {
     curveIdx = -1;
+    resumeCardTimer();
     const modal = $('#curve-modal');
     if (modal) { modal.classList.remove('show'); modal.setAttribute('aria-hidden', 'true'); }
   }
@@ -1904,6 +1977,17 @@
       openWord(+pairBtn.dataset.id);
     }
   });
+
+  // 展开构词/自他/来源折叠区时暂停停留计时，避免阅读扩展资料导致误判遗忘
+  document.addEventListener('toggle', e => {
+    const det = e.target;
+    if (!det || !det.matches || !det.matches('#card-detail details.ja-fold')) return;
+    if (det.open) {
+      pauseCardTimer();
+    } else if (!document.querySelector('#card-detail details.ja-fold[open]')) {
+      resumeCardTimer();
+    }
+  }, true);
 
   $('#card').addEventListener('click', e => {
     if (justSwiped) return;
@@ -4560,7 +4644,12 @@
     davProxyUrl,
     davPush,
     davPull,
-    setFsrsFor: (lang, id, obj) => { langStates[lang].fsrs[id] = cloneObj(obj); saveForLang(lang, true); }
+    setFsrsFor: (lang, id, obj) => { langStates[lang].fsrs[id] = cloneObj(obj); saveForLang(lang, true); },
+    getCardTrack: () => cloneObj(cardTrack),
+    inferJapanesePainlessRating,
+    pauseCardTimer,
+    resumeCardTimer,
+    triggerListeningTaskForTest: () => { cardTrack.isListeningTask = true; cardTrack.audioPlays++; }
   };
 
   /* ---------------- 启动 ---------------- */

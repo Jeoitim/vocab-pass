@@ -8,26 +8,107 @@
 
   const ALL_DECKS = window.KV_DECKS || [];
   const ALL_WORDS = window.KV_WORDS || [];
+  const ALLOWED_LANGS = new Set(['en', 'ja']);
+  const DEFAULT_DECK_BY_LANG = { en: 'kaoyan', ja: 'jlpt-n5' };
+  const DEVICE_LS_KEY = 'kv.device.v3';
+  const DEVICE_IDB_KEY = 'device:v3';
+  const MIGRATION_LS_KEY = 'kv.migration.v3';
+  const MIGRATION_IDB_KEY = 'migration:v3';
+  const LEGACY_LS_KEY = 'kv.state.v2';
+  const LEGACY_IDB_KEY = 'state';
+  const IDB_NAME = 'kaoyan-vocab';
+  const IDB_STORE = 'progress';
+  const SCHEMA = 3;
+  const REGISTRY_VERSION = 1;
+  const MARK = { 0: '未学', 1: '熟悉', 2: '认识', 3: '困难' };
+  const MARK_CLS = { 1: 'known', 2: 'vague', 3: 'unknown' };
 
-  // 词库：W 始终是全量（下标 i 全局唯一，标记键不会错位）；
-  // 当前词库只是过词/列表/统计的过滤条件。
+  const langLsKey = lang => 'kv.state.v3.' + lang;
+  const langIdbKey = lang => 'state:v3:' + lang;
+  const syncMetaKeyFor = lang => 'kv.sync.meta.v3.' + lang;
+
+  // 词库注册表（移除并发共享的 window.KV_DECK_WORDS 临时槽）
+  const deckCache = new Map();
+  window.KV_DECK_SHARDS = window.KV_DECK_SHARDS || {};
+  function registerDeckPayload(id, payload) {
+    if (!id || !payload || typeof payload !== 'object') return;
+    window.KV_DECK_SHARDS[id] = payload;
+    deckCache.set(id, payload);
+  }
+  window.__VP_REGISTER_DECK__ = registerDeckPayload;
+  for (const [k, p] of Object.entries(window.KV_DECK_SHARDS)) {
+    if (p && Array.isArray(p.words)) deckCache.set(k, p);
+  }
+  if (!deckCache.has('kaoyan') && ALL_WORDS.length) {
+    registerDeckPayload('kaoyan', { id: 'kaoyan', lang: 'en', dataVersion: 3, registryVersion: REGISTRY_VERSION, words: ALL_WORDS });
+  }
+
   const deckOf = id => ALL_DECKS.find(d => d.id === id) || null;
-  let curDeck = (ALL_DECKS.find(d => d.ready) || ALL_DECKS[0] || { id: 'kaoyan', name: '考研英语' }).id;
-  let W = ALL_WORDS;        // 当前词库的词（切换时重载）
+  const defaultDeckForLang = lang => {
+    const found = ALL_DECKS.find(d => (d.lang || 'en') === lang && d.ready);
+    return found ? found.id : (DEFAULT_DECK_BY_LANG[lang] || 'kaoyan');
+  };
+
+  let activeLang = 'en';
+  let curDeck = defaultDeckForLang('en');
+  let W = ALL_WORDS;            // 当前词库展示数组（数组下标绝不作为持久键）
   let N = W.length;
-  let deckSet = new Set();      // 当前词库的词下标
-  let baseSet = new Set();      // 当前词库的大纲词下标
-  let derivSet = new Set();     // 当前词库的派生词下标
-  let baseToDerivs = new Map(); // 大纲词下标 -> 关联派生词下标列表
+  let byId = new Map();         // itemId -> wordObj
+  let deckSet = new Set();      // 当前词库的稳定 itemId 集合
+  let baseSet = new Set();      // 当前词库的大纲/主词 itemId 集合
+  let derivSet = new Set();     // 当前词库的派生词 itemId 集合
+  let baseToDerivs = new Map(); // 大纲词 itemId -> 关联派生词 itemId[]
+  const wIndex = new Map();     // 小写词面/表记 -> itemId[]
+
+  const itemIdOf = x => {
+    if (!x || typeof x !== 'object') return -1;
+    if (Number.isInteger(x.id) && x.id >= 0) return x.id;
+    if (Number.isInteger(x.i) && x.i >= 0) return x.i;
+    return -1;
+  };
+  const wordById = id => byId.get(+id) || null;
+  function findWords(w) {
+    if (!w) return [];
+    const key = String(w).toLowerCase();
+    return wIndex.get(key) || [];
+  }
+  function findWord(w) {
+    const arr = findWords(w);
+    return arr.length ? arr[0] : -1;
+  }
+
+  function rebuildIndex() {
+    byId.clear();
+    wIndex.clear();
+    for (let pos = 0; pos < W.length; pos++) {
+      const x = W[pos];
+      if (!x) continue;
+      const id = itemIdOf(x);
+      if (id < 0) continue;
+      byId.set(id, x);
+      const pushKey = raw => {
+        if (!raw) return;
+        const k = String(raw).toLowerCase();
+        let arr = wIndex.get(k);
+        if (!arr) { arr = []; wIndex.set(k, arr); }
+        if (!arr.includes(id)) arr.push(id);
+      };
+      pushKey(x.w);
+      if (x.r) pushKey(x.r);
+      if (Array.isArray(x.alt)) for (const a of x.alt) pushKey(a);
+    }
+  }
+
   function buildDeckSet() {
+    rebuildIndex();
     deckSet = new Set();
     baseSet = new Set();
     derivSet = new Set();
     baseToDerivs = new Map();
-    for (let i = 0; i < N; i++) {
-      if (W[i].d !== curDeck) continue;
-      deckSet.add(i);
-      if (W[i].k === 'b') baseSet.add(i); else derivSet.add(i);
+    for (const [id, x] of byId.entries()) {
+      if (x.d && x.d !== curDeck) continue;
+      deckSet.add(id);
+      if (x.k === 'b' || !x.k) baseSet.add(id); else derivSet.add(id);
     }
     const link = (bi, di) => {
       if (!baseSet.has(bi) || !derivSet.has(di)) return;
@@ -36,41 +117,61 @@
       if (!list.includes(di)) list.push(di);
     };
     for (const bi of baseSet) {
-      const x = W[bi];
-      if (x.r) for (const r of x.r) { const di = findWord(r[0]); if (di >= 0) link(bi, di); }
-      if (x.f) for (const f of x.f) { const di = findWord(f[1]); if (di >= 0) link(bi, di); }
+      const x = wordById(bi);
+      if (!x) continue;
+      if (x.r && Array.isArray(x.r)) for (const r of x.r) { if (Array.isArray(r)) for (const di of findWords(r[0])) link(bi, di); }
+      if (x.f && Array.isArray(x.f)) for (const f of x.f) { if (Array.isArray(f)) for (const di of findWords(f[1])) link(bi, di); }
     }
     for (const di of derivSet) {
-      const x = W[di];
-      if (x.r) for (const r of x.r) { const bi = findWord(r[0]); if (bi >= 0) link(bi, di); }
+      const x = wordById(di);
+      if (!x) continue;
+      if (x.r && Array.isArray(x.r)) for (const r of x.r) { if (Array.isArray(r)) for (const bi of findWords(r[0])) link(bi, di); }
     }
   }
-  const inDeck = i => deckSet.has(i);
-  const LS_KEY = 'kv.state.v2';
-  const IDB_NAME = 'kaoyan-vocab';
-  const IDB_STORE = 'progress';
-  const IDB_KEY = 'state';
-  const SCHEMA = 2;
-  const MARK = { 0: '未学', 1: '熟悉', 2: '认识', 3: '困难' };
-  const MARK_CLS = { 1: 'known', 2: 'vague', 3: 'unknown' };
+  const inDeck = id => deckSet.has(+id);
 
-  /* ---------------- 状态 ---------------- */
-  const DEF = {
+  /* ---------------- 状态（设备公共设置 vs 分语言学习进度完全隔离） ---------------- */
+  const DEVICE_DEF = {
     v: SCHEMA,
-    marks: {},                 // i -> 1|2|3
-    fsrs: {},                  // i -> {s,d,due,last,reps,lapses,st}
-    session: null,             // {ids,pos,results,visited,mode,pmode,label,kind,round,startedAt}
-    settings: {
-      phon: true, autoSpeak: false, hideEx: false, skipKnown: true,
-      font: 22, theme: 'auto', bg: 'desk', deskTod: 'auto', deck: 'kaoyan',
-      bgBlur: 0, bgShade: 30, pmode: 'mix', painlessDeriv: true,
-      kind: 'base', round: 'fresh', limit: 20, order: 'rand'
-    },
+    lang: 'en',
+    phon: true, autoSpeak: false, hideEx: false,
+    font: 22, theme: 'auto', bg: 'desk', deskTod: 'auto',
+    bgBlur: 0, bgShade: 30,
     updated: 0
   };
-  let S = load();
-  let saveTimer = null;
+  const LANG_SETTINGS_DEF = lang => ({
+    deck: defaultDeckForLang(lang),
+    scope: 'level',
+    pmode: 'mix',
+    painlessDeriv: lang === 'en',
+    kind: 'base',
+    round: 'fresh',
+    limit: 20,
+    order: 'rand',
+    skipKnown: true
+  });
+  function emptyLangState(lang) {
+    return {
+      v: SCHEMA,
+      lang,
+      registryVersion: REGISTRY_VERSION,
+      marks: {},                 // itemId -> 1|2|3
+      fsrs: {},                  // itemId -> {s,d,due,last,reps,lapses,st,mute?}
+      session: null,             // {ids:itemId[],pos,results,visited,mode,pmode,label,kind,round,startedAt}
+      settings: LANG_SETTINGS_DEF(lang),
+      pendingReview: { ambiguous: [], invalid: [], legacySession: null },
+      rev: 0,
+      resetGen: 0,
+      updated: 0
+    };
+  }
+  const DEVICE_KEYS = ['phon', 'autoSpeak', 'hideEx', 'font', 'theme', 'bg', 'deskTod', 'bgBlur', 'bgShade'];
+  const LANG_SETTING_KEYS = ['deck', 'scope', 'pmode', 'painlessDeriv', 'kind', 'round', 'limit', 'order', 'skipKnown'];
+
   let storageStatus = { ls: false, idb: false, savedAt: 0, bytes: 0, err: '' };
+  let saveDeviceTimer = null;
+  const saveTimers = { en: null, ja: null };
+  let switchGen = 0;
 
   /* ---------- IndexedDB ---------- */
   const IDB = {
@@ -89,75 +190,134 @@
         req.onsuccess = () => { this.db = req.result; resolve(this.db); };
         req.onerror = () => resolve(null);
         req.onblocked = () => resolve(null);
-        setTimeout(() => resolve(this.db), 1500); // 某些隐私模式下会一直挂起
+        setTimeout(() => resolve(this.db), 1500);
       });
       return this.ready;
     },
-    async put(value) {
+    async put(value, key) {
       const db = await this.open();
       if (!db) return false;
       return new Promise(resolve => {
         try {
           const tx = db.transaction(IDB_STORE, 'readwrite');
-          tx.objectStore(IDB_STORE).put(value, IDB_KEY);
+          tx.objectStore(IDB_STORE).put(value, key);
           tx.oncomplete = () => resolve(true);
           tx.onerror = () => resolve(false);
           tx.onabort = () => resolve(false);
         } catch (e) { resolve(false); }
       });
     },
-    async get() {
+    async get(key) {
       const db = await this.open();
       if (!db) return null;
       return new Promise(resolve => {
         try {
           const tx = db.transaction(IDB_STORE, 'readonly');
-          const r = tx.objectStore(IDB_STORE).get(IDB_KEY);
+          const r = tx.objectStore(IDB_STORE).get(key);
           r.onsuccess = () => resolve(r.result || null);
           r.onerror = () => resolve(null);
         } catch (e) { resolve(null); }
       });
+    },
+    async del(key) {
+      const db = await this.open();
+      if (!db) return false;
+      return new Promise(resolve => {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).delete(key);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+          tx.onabort = () => resolve(false);
+        } catch (e) { resolve(false); }
+      });
     }
   };
 
-  function normalize(o) {
+  function cloneObj(o) { return JSON.parse(JSON.stringify(o)); }
+
+  function normalizeDevice(o) {
     if (!o || typeof o !== 'object') return null;
-    const out = JSON.parse(JSON.stringify(DEF));
-    out.marks = o.marks && typeof o.marks === 'object' ? o.marks : {};
-    out.fsrs = o.fsrs && typeof o.fsrs === 'object' ? o.fsrs : {};
-    out.session = o.session || null;
-    out.settings = Object.assign({}, DEF.settings, o.settings || {});
+    const out = cloneObj(DEVICE_DEF);
+    if (ALLOWED_LANGS.has(o.lang)) out.lang = o.lang;
+    for (const k of DEVICE_KEYS) {
+      if (o[k] !== undefined) out[k] = o[k];
+    }
     out.updated = o.updated || 0;
     return out;
   }
 
-  function load() {
-    try {
-      const raw = localStorage.getItem(LS_KEY);
-      if (raw) { storageStatus.ls = true; return normalize(JSON.parse(raw)) || JSON.parse(JSON.stringify(DEF)); }
-    } catch (e) { /* 损坏则忽略，后面用 IDB 兜底 */ }
-    return JSON.parse(JSON.stringify(DEF));
-  }
-
-  // 启动时用 IDB 里的较新副本覆盖内存（localStorage 只是快照）
-  async function hydrateFromIDB() {
-    const fromIdb = await IDB.get();
-    storageStatus.idb = !!(await IDB.open());
-    if (!fromIdb) return false;
-    const cand = normalize(fromIdb);
-    if (!cand) return false;
-    if ((cand.updated || 0) > (S.updated || 0)) {
-      S = cand;
-      persistLS();
-      return true;
+  function normalizeLangState(expectedLang, o) {
+    if (!o || typeof o !== 'object') return null;
+    if (o.v >= 3 && o.lang !== expectedLang) return null;
+    if (o.lang && o.lang !== expectedLang) return null;
+    const out = emptyLangState(expectedLang);
+    out.registryVersion = o.registryVersion || REGISTRY_VERSION;
+    out.marks = o.marks && typeof o.marks === 'object' ? cloneObj(o.marks) : {};
+    out.fsrs = o.fsrs && typeof o.fsrs === 'object' ? cloneObj(o.fsrs) : {};
+    out.session = o.session ? cloneObj(o.session) : null;
+    if (o.settings && typeof o.settings === 'object') {
+      for (const k of LANG_SETTING_KEYS) {
+        if (o.settings[k] !== undefined) out.settings[k] = o.settings[k];
+      }
     }
-    return false;
+    const dk = deckOf(out.settings.deck);
+    if (!dk || (dk.lang || 'en') !== expectedLang) out.settings.deck = defaultDeckForLang(expectedLang);
+    if (o.pendingReview && typeof o.pendingReview === 'object') {
+      out.pendingReview = {
+        ambiguous: Array.isArray(o.pendingReview.ambiguous) ? cloneObj(o.pendingReview.ambiguous) : [],
+        invalid: Array.isArray(o.pendingReview.invalid) ? cloneObj(o.pendingReview.invalid) : [],
+        legacySession: o.pendingReview.legacySession ? cloneObj(o.pendingReview.legacySession) : null
+      };
+    }
+    out.rev = Number.isInteger(o.rev) ? o.rev : 0;
+    out.resetGen = Number.isInteger(o.resetGen) ? o.resetGen : 0;
+    out.updated = o.updated || 0;
+    return out;
   }
 
-  function persistLS() {
+  function loadDevice() {
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify(S));
+      const raw = localStorage.getItem(DEVICE_LS_KEY);
+      if (raw) {
+        const parsed = normalizeDevice(JSON.parse(raw));
+        if (parsed) return parsed;
+      }
+    } catch (e) { }
+    return cloneObj(DEVICE_DEF);
+  }
+
+  function loadLangState(lang) {
+    try {
+      const raw = localStorage.getItem(langLsKey(lang));
+      if (raw) {
+        storageStatus.ls = true;
+        const parsed = normalizeLangState(lang, JSON.parse(raw));
+        if (parsed) return parsed;
+      }
+    } catch (e) { }
+    return emptyLangState(lang);
+  }
+
+  function persistDeviceLS() {
+    try {
+      localStorage.setItem(DEVICE_LS_KEY, JSON.stringify(D));
+      return true;
+    } catch (e) {
+      storageStatus.err = '设备设置写入失败';
+      return false;
+    }
+  }
+
+  function persistLangLS(lang, snap) {
+    if (!ALLOWED_LANGS.has(lang)) return false;
+    const obj = snap || langStates[lang];
+    try {
+      const json = JSON.stringify(obj);
+      localStorage.setItem(langLsKey(lang), json);
       storageStatus.ls = true;
+      storageStatus.bytes = json.length;
+      storageStatus.savedAt = obj.updated || Date.now();
       return true;
     } catch (e) {
       storageStatus.ls = false;
@@ -166,23 +326,119 @@
     }
   }
 
-  function save(now) {
-    if (saveTimer) clearTimeout(saveTimer);
+  let D = loadDevice();
+  const langStates = { en: loadLangState('en'), ja: loadLangState('ja') };
+  activeLang = ALLOWED_LANGS.has(D.lang) ? D.lang : 'en';
+  let S = langStates[activeLang];
+
+  function saveDevice(now) {
+    if (saveDeviceTimer) { clearTimeout(saveDeviceTimer); saveDeviceTimer = null; }
     const doSave = () => {
-      S.updated = Date.now();
-      const ok = persistLS();
-      const json = JSON.stringify(S);
-      storageStatus.bytes = json.length;
-      storageStatus.savedAt = S.updated;
-      IDB.put(S).then(ok2 => {
+      D.updated = Date.now();
+      const snap = cloneObj(D);
+      const ok = persistDeviceLS();
+      IDB.put(snap, DEVICE_IDB_KEY).then(ok2 => { if (ok2) storageStatus.idb = true; });
+      return ok;
+    };
+    if (now) return doSave();
+    saveDeviceTimer = setTimeout(doSave, 180);
+    return true;
+  }
+
+  function saveForLang(lang, now) {
+    if (!ALLOWED_LANGS.has(lang)) return false;
+    if (saveTimers[lang]) { clearTimeout(saveTimers[lang]); saveTimers[lang] = null; }
+    const doSave = () => {
+      const st = langStates[lang];
+      st.rev = (st.rev || 0) + 1;
+      st.updated = Date.now();
+      const snap = cloneObj(st);
+      const ok = persistLangLS(lang, snap);
+      IDB.put(snap, langIdbKey(lang)).then(ok2 => {
         storageStatus.idb = ok2;
         if (!ok && !ok2) toast('保存失败：浏览器存储被禁用');
       });
       return ok;
     };
     if (now) return doSave();
-    saveTimer = setTimeout(doSave, 220);
+    saveTimers[lang] = setTimeout(() => {
+      saveTimers[lang] = null;
+      doSave();
+    }, 220);
+    return true;
   }
+
+  function save(now) {
+    return saveForLang(activeLang, now);
+  }
+
+  async function hydrateDeviceFromIDB() {
+    const fromIdb = await IDB.get(DEVICE_IDB_KEY);
+    if (!fromIdb) return false;
+    const cand = normalizeDevice(fromIdb);
+    if (!cand) return false;
+    if ((cand.updated || 0) > (D.updated || 0)) {
+      D = cand;
+      persistDeviceLS();
+      return true;
+    }
+    return false;
+  }
+
+  async function hydrateFromIDB(lang) {
+    const targetLang = lang || activeLang;
+    if (!ALLOWED_LANGS.has(targetLang)) return false;
+    const fromIdb = await IDB.get(langIdbKey(targetLang));
+    storageStatus.idb = !!(await IDB.open());
+    if (!fromIdb) return false;
+    const cand = normalizeLangState(targetLang, fromIdb);
+    if (!cand) return false;
+    const cur = langStates[targetLang];
+    const isNewer = (cand.rev || 0) > (cur.rev || 0) ||
+      ((cand.rev || 0) === (cur.rev || 0) && (cand.updated || 0) > (cur.updated || 0));
+    if (isNewer) {
+      langStates[targetLang] = cand;
+      if (activeLang === targetLang) S = cand;
+      persistLangLS(targetLang, cand);
+      return true;
+    }
+    return false;
+  }
+
+  // 多标签页同步：按存储键严格路由到所属语言或设备设置
+  window.addEventListener('storage', e => {
+    if (!e || !e.key || !e.newValue) return;
+    if (e.key === DEVICE_LS_KEY) {
+      try {
+        const cand = normalizeDevice(JSON.parse(e.newValue));
+        if (cand && (cand.updated || 0) > (D.updated || 0)) {
+          D = cand;
+          syncTheme();
+          applySettingsUI();
+        }
+      } catch (err) { }
+      return;
+    }
+    for (const lang of ALLOWED_LANGS) {
+      if (e.key === langLsKey(lang)) {
+        try {
+          const cand = normalizeLangState(lang, JSON.parse(e.newValue));
+          const cur = langStates[lang];
+          if (cand && ((cand.rev || 0) > (cur.rev || 0) || (cand.updated || 0) > (cur.updated || 0))) {
+            langStates[lang] = cand;
+            if (activeLang === lang) {
+              S = cand;
+              buildDeckSet();
+              syncDeckUI();
+              if (curView === 'home') renderHome();
+              else if (curView === 'list') renderList(false);
+            }
+          }
+        } catch (err) { }
+        return;
+      }
+    }
+  });
   /* ---------------- FSRS-5 记忆调度引擎（无痛模式内核） ---------------- */
   const FSRS_W = [
     0.40255, 1.18385, 3.173, 15.69105,
@@ -466,11 +722,14 @@
     return mixRelatedDerivs(basePool, derivPool, cap, DERIV_RATIO);
   }
 
-  const markOf = i => S.marks[i] || 0;
-  function setMark(i, val) {
+  const markOf = id => S.marks[id] || 0;
+  function setMark(id, val, targetLang) {
+    const lang = targetLang || activeLang;
+    const st = langStates[lang];
+    if (!st) return;
     const v = val ? (+val) : 0;
-    if (v === 0) delete S.marks[i]; else S.marks[i] = v;
-    if (typeof syncMarkChanged === 'function') syncMarkChanged(i, v);
+    if (v === 0) delete st.marks[id]; else st.marks[id] = v;
+    if (typeof syncMarkChanged === 'function') syncMarkChanged(id, v, lang);
   }
 
   /* ---------------- 工具 ---------------- */
@@ -521,14 +780,14 @@
   }
 
   function activeDeskTod() {
-    const pref = S.settings.deskTod || 'auto';
+    const pref = D.deskTod || 'auto';
     return pref === 'auto' ? computeDeskTod() : pref;
   }
 
   function resolveTheme() {
-    const pref = S.settings.theme || 'auto';
+    const pref = D.theme || 'auto';
     if (pref === 'light' || pref === 'dark') return pref;
-    const bg = S.settings.bg || 'desk';
+    const bg = D.bg || 'desk';
     if (bg === 'desk') {
       const tod = activeDeskTod();
       return (tod === 'dawn' || tod === 'day') ? 'light' : 'dark';
@@ -555,7 +814,7 @@
     const applyImg = (url, canFallback) => {
       const img = new Image();
       img.onload = () => {
-        if ((S.settings.bg || 'desk') !== bg) return;
+        if ((D.bg || 'desk') !== bg) return;
         el.style.backgroundImage = `url("${url}")`;
         el.classList.add('ready');
       };
@@ -583,18 +842,18 @@
   }
   $('#bg-effects').addEventListener('input', previewBgEffects);
   $('#bg-effects').addEventListener('change', () => {
-    S.settings.bgBlur = bgBlur.valueAsNumber;
-    S.settings.bgShade = bgShade.valueAsNumber;
-    save(true);
+    D.bgBlur = bgBlur.valueAsNumber;
+    D.bgShade = bgShade.valueAsNumber;
+    saveDevice(true);
   });
 
   function syncTheme(forceBg) {
-    const bg = S.settings.bg || 'desk';
+    const bg = D.bg || 'desk';
     const tod = activeDeskTod();
     const effTheme = resolveTheme();
 
     document.documentElement.dataset.theme = effTheme;
-    document.documentElement.style.setProperty('--fs', (S.settings.font || 22) + 'px');
+    document.documentElement.style.setProperty('--fs', (D.font || 22) + 'px');
     document.body.dataset.bg = bg;
     document.body.dataset.tod = tod;
     if (bg !== 'desk' && panorama.open) panorama.close();
@@ -628,7 +887,7 @@
     const autoHint = $('#theme-auto-hint');
     if (autoHint) {
       const modeTxt = effTheme === 'light' ? '浅色' : '深色';
-      if ((S.settings.theme || 'auto') === 'auto') {
+      if ((D.theme || 'auto') === 'auto') {
         autoHint.textContent = bg === 'desk'
           ? `当前为自动模式：动态书桌「${TOD_LABEL[tod]}」已匹配${modeTxt}主题`
           : `当前为自动模式：已跟随系统外观（${modeTxt}）`;
@@ -639,7 +898,7 @@
   }
 
   if (sysDarkMQ) {
-    const onSysChange = () => { if ((S.settings.theme || 'auto') === 'auto') syncTheme(); };
+    const onSysChange = () => { if ((D.theme || 'auto') === 'auto') syncTheme(); };
     if (sysDarkMQ.addEventListener) sysDarkMQ.addEventListener('change', onSysChange);
     else if (sysDarkMQ.addListener) sysDarkMQ.addListener(onSysChange);
   }
@@ -698,7 +957,8 @@
   function poolFor(kind, round) {
     const out = [];
     for (const i of deckSet) {
-      const x = W[i];
+      const x = wordById(i);
+      if (!x) continue;
       if (kind === 'base' && x.k !== 'b') continue;
       if (kind === 'deriv' && x.k !== 'd') continue;
       if (kind === 'sense' && !(x.k === 'b' && x.y)) continue;
@@ -918,7 +1178,7 @@
   function orderPool(arr, order) {
     const ids = arr.slice();
     if (order === 'seq') {
-      ids.sort((a, b) => W[a].w.toLowerCase().localeCompare(W[b].w.toLowerCase()));
+      ids.sort((a, b) => ((wordById(a) || {}).w || '').toLowerCase().localeCompare(((wordById(b) || {}).w || '').toLowerCase()));
     } else if (order === 'rand') {
       shuffle(ids);
     } else {
@@ -932,8 +1192,8 @@
   function startSession(pool, opt) {
     let ids;
     if (opt.kind === 'all') {
-      const basePool = orderPool(pool.filter(i => W[i].k === 'b'), opt.order);
-      const derivPool = orderPool(pool.filter(i => W[i].k === 'd'), opt.order);
+      const basePool = orderPool(pool.filter(i => (wordById(i) || {}).k === 'b'), opt.order);
+      const derivPool = orderPool(pool.filter(i => (wordById(i) || {}).k === 'd'), opt.order);
       ids = mixRelatedDerivs(basePool, derivPool, opt.limit, DERIV_RATIO);
     } else {
       ids = orderPool(pool, opt.order);
@@ -969,7 +1229,8 @@
     if ($('#btn-prev')) $('#btn-prev').disabled = s.pos <= 0;
 
     const i = s.ids[s.pos];
-    const x = W[i];
+    const x = wordById(i);
+    if (!x) { go('home'); return; }
     const card = $('#card');
     closeCardMenu();
     card.classList.remove('revealed', 'swiping', 'dissolving');
@@ -1003,9 +1264,9 @@
     if (etEl) etEl.innerHTML = examTagsHTML(x);
 
     $('#card-word').textContent = x.w;
-    $('#card-phon').textContent = S.settings.phon ? (x.p || '') : '';
+    $('#card-phon').textContent = D.phon ? (x.p || '') : '';
     $('#card-detail').innerHTML = detailHTML(x);
-    if (S.settings.hideEx) card.classList.add('hide-ex'); else card.classList.remove('hide-ex');
+    if (D.hideEx) card.classList.add('hide-ex'); else card.classList.remove('hide-ex');
     card.focus({ preventScroll: true });
   }
 
@@ -1018,12 +1279,12 @@
       cardTrack.revealed = true;
       cardTrack.revealedAt = Date.now();
     }
-    if (S.settings.autoSpeak) speak(currentWord());
+    if (D.autoSpeak) speak(currentWord());
   }
 
   function currentWord() {
     const s = S.session;
-    return s ? W[s.ids[s.pos]] : null;
+    return s ? wordById(s.ids[s.pos]) : null;
   }
 
   function painlessNext() {
@@ -1095,7 +1356,8 @@
     $('#study-done').hidden = true;
     $('#study-body').hidden = false;
     renderCard();
-    toast('已撤销：' + W[r.i].w);
+    const uw = wordById(r.i);
+    toast('已撤销：' + (uw ? uw.w : r.i));
   }
 
   // 对应 stella.webp 的四格表情。换一句只更新对话，不重复结算。
@@ -1182,7 +1444,7 @@
     if (!s || s.pos >= s.ids.length) return;
     masterPendingIdx = s.ids[s.pos];
     closeCardMenu();
-    if ($('#master-word')) $('#master-word').textContent = W[masterPendingIdx].w;
+    if ($('#master-word')) $('#master-word').textContent = (wordById(masterPendingIdx) || {}).w || '';
     const modal = $('#master-modal');
     if (modal) { modal.classList.add('show'); modal.setAttribute('aria-hidden', 'false'); }
   }
@@ -1243,7 +1505,7 @@
     }
     updateCounts();
     save(true);
-    toast('已将「' + W[i].w + '」标为熟识，后续不再复习');
+    toast('已将「' + ((wordById(i) || {}).w || i) + '」标为熟识，后续不再复习');
 
     const card = $('#card');
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1343,7 +1605,8 @@
     if (!s || s.pos >= s.ids.length) return;
     curveIdx = s.ids[s.pos];
     closeCardMenu();
-    const x = W[curveIdx];
+    const x = wordById(curveIdx);
+    if (!x) return;
     const fc = S.fsrs[curveIdx];
     const curS = (fc && fc.s) ? Math.min(CURVE_MAX_S, fc.s) : (markOf(curveIdx) === 1 ? 10 : markOf(curveIdx) === 3 ? 0.5 : 2.5);
     const sliderVal = stabilityToSlider(curS);
@@ -1393,12 +1656,14 @@
       } else {
         ses.visited[ses.pos].mark = newMark;
       }
-      const x = W[curveIdx];
-      const badges = [];
-      if (x.k === 'd') badges.push('<span class="badge deriv">派生·词形</span>');
-      if (x.y) badges.push('<span class="badge rare">含熟词生义</span>');
-      badges.push(`<span class="badge st-${MARK_CLS[newMark]}">${MARK[newMark]}</span>`);
-      if ($('#card-badges')) $('#card-badges').innerHTML = badges.join('');
+      const x = wordById(curveIdx);
+      if (x) {
+        const badges = [];
+        if (x.k === 'd') badges.push('<span class="badge deriv">派生·词形</span>');
+        if (x.y) badges.push('<span class="badge rare">含熟词生义</span>');
+        badges.push(`<span class="badge st-${MARK_CLS[newMark]}">${MARK[newMark]}</span>`);
+        if ($('#card-badges')) $('#card-badges').innerHTML = badges.join('');
+      }
     }
     updateCounts();
     save(true);
@@ -1518,7 +1783,7 @@
       out.push(`<div class="outline"><b>词典释义</b>　${esc(x.m)}</div>`);
     }
 
-    if (S.settings.hideEx) {
+    if (D.hideEx) {
       out.push(`<button class="btn ghost small ex-toggle" id="ex-toggle">显示例句</button>`);
     }
 
@@ -1666,7 +1931,8 @@
     let arr = [];
     const sourceSet = listState.filter === 'deriv' ? derivSet : (q ? deckSet : baseSet);
     for (const i of sourceSet) {
-      const x = W[i];
+      const x = wordById(i);
+      if (!x) continue;
       const m = markOf(i);
       if (listState.filter === 'known' && m !== 1) continue;
       if (listState.filter === 'vague' && m !== 2) continue;
@@ -1674,11 +1940,12 @@
       if (listState.filter === 'fresh' && m !== 0) continue;
       if (listState.filter === 'sense' && !x.y) continue;
       if (q) {
-        if (!(x.w.toLowerCase().includes(q) || (x.m || '').toLowerCase().includes(q))) continue;
+        const hay = [x.w, x.r || '', x.m || '', Array.isArray(x.alt) ? x.alt.join(' ') : ''].join(' ').toLowerCase();
+        if (!hay.includes(q)) continue;
       }
       arr.push(i);
     }
-    arr.sort((a, b) => W[a].w.toLowerCase().localeCompare(W[b].w.toLowerCase()));
+    arr.sort((a, b) => ((wordById(a) || {}).w || '').toLowerCase().localeCompare(((wordById(b) || {}).w || '').toLowerCase()));
     listRows = arr;
     $('#list-info').innerHTML = `<span>共 ${arr.length} 个${arr.length > listState.shown ? '（显示前 ' + listState.shown + '）' : ''}</span>` +
       (arr.length ? `<button class="mini" id="list-train">过这一批 →</button>` : '');
@@ -1688,7 +1955,8 @@
   }
 
   function liHTML(i) {
-    const x = W[i], m = markOf(i);
+    const x = wordById(i), m = markOf(i);
+    if (!x) return '';
     return `<div class="li" data-i="${i}">
       <span class="dot ${m ? MARK_CLS[m] : ''}"></span>
       <div class="li-main">
@@ -1751,7 +2019,8 @@
   /* ---------------- 单词详情弹层 ---------------- */
   let modalEl = null;
   function openWord(i) {
-    const x = W[i];
+    const x = wordById(i);
+    if (!x) return;
     if (!modalEl) {
       modalEl = document.createElement('div');
       modalEl.className = 'modal';
@@ -1777,7 +2046,8 @@
         const cur = markOf(+modalEl.dataset.i), m = +b.dataset.m;
         setMark(+modalEl.dataset.i, cur === m ? 0 : m);
         save(); closeWord(); renderList(false); renderHome();
-        toast(MARK[m] + '：' + W[+modalEl.dataset.i].w);
+        const mw = wordById(+modalEl.dataset.i);
+        toast(MARK[m] + '：' + (mw ? mw.w : ''));
       });
       modalEl.querySelector('.modal-body').addEventListener('click', ev => {
         const t = ev.target.closest('.rel-link');
@@ -1798,9 +2068,7 @@
   }
   function closeWord() { if (modalEl) modalEl.classList.remove('show'); }
 
-  const wIndex = new Map();
   function initIndex() { rebuildIndex(); }
-  function findWord(w) { return wIndex.has(w.toLowerCase()) ? wIndex.get(w.toLowerCase()) : -1; }
 
   /* ---------------- 导出 ---------------- */
   let expSet = 'weak', expFmt = 'detail';
@@ -1820,7 +2088,7 @@
   }
 
   function buildText(set, fmt, opt) {
-    const ids = exportList(set).sort((a, b) => W[a].w.toLowerCase().localeCompare(W[b].w.toLowerCase()));
+    const ids = exportList(set).sort((a, b) => ((wordById(a) || {}).w || '').toLowerCase().localeCompare(((wordById(b) || {}).w || '').toLowerCase()));
     const name = { weak: '认识+困难', unknown: '困难', vague: '认识', known: '熟悉', marked: '已标记' }[set];
     const d = new Date();
     const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -1828,7 +2096,7 @@
     const withRare = opt.rare !== false;
     const withForm = opt.form !== false;
 
-    if (fmt === 'word') return ids.map(i => W[i].w).join('\n');
+    if (fmt === 'word') return ids.map(i => (wordById(i) || {}).w || '').join('\n');
 
     const isRare = s => s.g === 1;
     const sensesOf = x => (x.s || []).filter(s => withRare || !isRare(s));
@@ -1837,7 +2105,8 @@
       const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
       const rows = ['单词,音标,标记,类型,释义,熟词生义,词形变化,例句'];
       for (const i of ids) {
-        const x = W[i];
+        const x = wordById(i);
+        if (!x) continue;
         const cores = (x.s || []).filter(s => s.g !== 1).map(s => (s.p || '') + ' ' + s.c).join('；');
         const rare = withRare ? (x.s || []).filter(s => s.g === 1).map(s => (s.p || '') + ' ' + s.c).join('；') : '';
         const forms = withForm ? (x.f || []).map(f => f[0] + ':' + f[1]).join('；') : '';
@@ -1857,7 +2126,8 @@
     lines.push('');
     let n = 0;
     for (const i of ids) {
-      const x = W[i];
+      const x = wordById(i);
+      if (!x) continue;
       n++;
       const head = `${n}. ${x.w}${x.p ? '  ' + x.p : ''}${x.k === 'd' ? '  [派生]' : ''}`;
       if (fmt === 'brief') {
@@ -1966,38 +2236,152 @@
     syncPaint();
     davPaint();
   }
-  $('#set-phon').addEventListener('change', e => { S.settings.phon = e.target.checked; save(true); if (curView === 'study') renderCard(); });
-  $('#set-auto-speak').addEventListener('change', e => { S.settings.autoSpeak = e.target.checked; save(true); });
-  $('#set-hide-ex').addEventListener('change', e => { S.settings.hideEx = e.target.checked; save(true); });
+  $('#set-phon').addEventListener('change', e => { D.phon = e.target.checked; saveDevice(true); if (curView === 'study') renderCard(); });
+  $('#set-auto-speak').addEventListener('change', e => { D.autoSpeak = e.target.checked; saveDevice(true); });
+  $('#set-hide-ex').addEventListener('change', e => { D.hideEx = e.target.checked; saveDevice(true); });
   $('#set-hide-known').addEventListener('change', e => { S.settings.skipKnown = e.target.checked; save(true); syncSettingsChanged(); renderHome(); });
-  $('#set-font').addEventListener('input', e => { S.settings.font = +e.target.value; syncTheme(); save(); });
-  $('#set-theme').addEventListener('change', e => { S.settings.theme = e.target.value; syncTheme(); save(true); });
+  $('#set-font').addEventListener('input', e => { D.font = +e.target.value; syncTheme(); saveDevice(); });
+  $('#set-theme').addEventListener('change', e => { D.theme = e.target.value; syncTheme(); saveDevice(true); });
   $('#chips-bg').addEventListener('click', e => {
     const b = e.target.closest('.chip');
     if (!b) return;
-    S.settings.bg = b.dataset.bg;
+    D.bg = b.dataset.bg;
     applySettingsUI();
     syncTheme(true);
-    save(true);
+    saveDevice(true);
   });
   $('#set-desk-tod').addEventListener('change', e => {
-    S.settings.deskTod = e.target.value;
+    D.deskTod = e.target.value;
     syncTheme();
-    save(true);
+    saveDevice(true);
   });
   $('#btn-bg-refresh').addEventListener('click', () => {
-    if (S.settings.bg === 'bing') bingIdx = (bingIdx + 1) % 8;
+    if (D.bg === 'bing') bingIdx = (bingIdx + 1) % 8;
     else bgSeed = Date.now() + Math.floor(Math.random() * 10000);
     syncTheme(true);
     toast('正在切换壁纸…');
   });
 
+  function buildLanguageBackup(lang) {
+    if (!ALLOWED_LANGS.has(lang)) throw new Error('未知语言');
+    const st = langStates[lang];
+    return {
+      v: SCHEMA,
+      lang,
+      registryVersion: st.registryVersion || REGISTRY_VERSION,
+      exportedAt: Date.now(),
+      marks: cloneObj(st.marks),
+      fsrs: cloneObj(st.fsrs),
+      settings: cloneObj(st.settings),
+      pendingReview: cloneObj(st.pendingReview || { ambiguous: [], invalid: [], legacySession: null }),
+      resetGen: st.resetGen || 0
+    };
+  }
+
+  async function restoreLanguageBackup(expectedLang, rawObj, opts) {
+    opts = opts || {};
+    if (!ALLOWED_LANGS.has(expectedLang)) return { ok: false, error: '未知语言' };
+    if (!rawObj || typeof rawObj !== 'object') return { ok: false, error: '文件格式不对' };
+
+    // 显式拒绝缺失 lang 的 v3 数据
+    if (rawObj.v >= 3 && !ALLOWED_LANGS.has(rawObj.lang)) {
+      return { ok: false, error: '备份缺少语言标识，已拒绝导入' };
+    }
+    // 严格拒绝错误语言备份（即使改过文件名）
+    if (rawObj.lang && rawObj.lang !== expectedLang) {
+      return { ok: false, error: `语言不匹配：当前为 ${expectedLang}，文件为 ${rawObj.lang}` };
+    }
+    // 旧版 v2 英语备份仅允许走英语安全迁移
+    if (!rawObj.lang && rawObj.v === 2) {
+      if (expectedLang !== 'en') return { ok: false, error: '旧版备份仅支持导入英语进度' };
+      return migrateLegacyV2({ backupPayload: rawObj, map: opts.map, mergeIntoCurrent: true });
+    }
+    if (!rawObj.marks || typeof rawObj.marks !== 'object') {
+      return { ok: false, error: '备份缺少学习标记' };
+    }
+    // 校验所有数字键合法
+    for (const k of Object.keys(rawObj.marks)) {
+      if (!/^\d+$/.test(k)) return { ok: false, error: '备份包含非法词条编号: ' + k };
+      const v = rawObj.marks[k];
+      if (v !== 1 && v !== 2 && v !== 3) return { ok: false, error: '备份包含非法标记值' };
+    }
+    if (rawObj.settings && rawObj.settings.deck) {
+      const dk = deckOf(rawObj.settings.deck);
+      if (dk && (dk.lang || 'en') !== expectedLang) {
+        return { ok: false, error: '备份中的词库不属于目标语言' };
+      }
+    }
+
+    const prevSnap = cloneObj(langStates[expectedLang]);
+    try {
+      const next = normalizeLangState(expectedLang, {
+        v: SCHEMA,
+        lang: expectedLang,
+        registryVersion: rawObj.registryVersion || REGISTRY_VERSION,
+        marks: rawObj.marks,
+        fsrs: rawObj.fsrs && typeof rawObj.fsrs === 'object' ? rawObj.fsrs : {},
+        session: opts.keepSession ? prevSnap.session : (rawObj.session || null),
+        settings: Object.assign({}, LANG_SETTINGS_DEF(expectedLang), rawObj.settings || {}),
+        pendingReview: rawObj.pendingReview || { ambiguous: [], invalid: [], legacySession: null },
+        rev: (prevSnap.rev || 0) + 1,
+        resetGen: Math.max(prevSnap.resetGen || 0, rawObj.resetGen || 0),
+        updated: Date.now()
+      });
+      if (!next) throw new Error('格式校验失败');
+      if (!persistLangLS(expectedLang, next)) throw new Error('本机存储写入失败');
+      langStates[expectedLang] = next;
+      IDB.put(cloneObj(next), langIdbKey(expectedLang));
+      if (expectedLang === activeLang) {
+        S = next;
+        const targetDeck = next.settings.deck;
+        if (deckOf(targetDeck) && targetDeck !== curDeck) {
+          await switchContext(expectedLang, targetDeck, { silent: true, fromSync: true });
+        } else {
+          buildDeckSet(); syncDeckUI(); applySettingsUI();
+          if (curView === 'home') renderHome();
+          else if (curView === 'list') renderList(false);
+        }
+      }
+      syncMarkFullDirty(expectedLang);
+      return { ok: true, count: Object.keys(next.marks).length };
+    } catch (err) {
+      langStates[expectedLang] = prevSnap;
+      if (expectedLang === activeLang) S = prevSnap;
+      persistLangLS(expectedLang, prevSnap);
+      return { ok: false, error: err && err.message || '恢复失败' };
+    }
+  }
+
+  function resetLanguageProgress(lang) {
+    if (!ALLOWED_LANGS.has(lang)) return false;
+    const prev = langStates[lang];
+    const next = emptyLangState(lang);
+    next.settings.deck = prev.settings.deck || defaultDeckForLang(lang);
+    next.rev = (prev.rev || 0) + 1;
+    next.resetGen = (prev.resetGen || 0) + 1;
+    next.updated = Date.now();
+    if (saveTimers[lang]) { clearTimeout(saveTimers[lang]); saveTimers[lang] = null; }
+    langStates[lang] = next;
+    persistLangLS(lang, next);
+    IDB.put(cloneObj(next), langIdbKey(lang));
+    if (lang === activeLang) {
+      S = next;
+      syncTheme(); applySettingsUI(); syncDeckUI();
+      if (curView === 'home') renderHome();
+      else if (curView === 'list') renderList(true);
+    }
+    if (typeof syncMarkFullDirty === 'function') syncMarkFullDirty(lang);
+    return true;
+  }
+
   $('#btn-backup').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify(S)], { type: 'application/json' });
+    const lang = activeLang;
+    const blob = new Blob([JSON.stringify(buildLanguageBackup(lang))], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     const d = new Date();
-    a.download = `考研词汇进度_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`;
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+    a.download = `vocabpass-${lang}-v3-${stamp}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     toast('已备份');
@@ -2006,23 +2390,14 @@
   $('#file-restore').addEventListener('change', e => {
     const f = e.target.files[0];
     if (!f) return;
+    const targetLang = activeLang;
     const r = new FileReader();
-    r.onload = () => {
+    r.onload = async () => {
       try {
         const o = JSON.parse(r.result);
-        if (!o || typeof o !== 'object' || !o.marks) throw new Error('bad');
-        S = {
-          v: SCHEMA,
-          marks: o.marks,
-          fsrs: o.fsrs && typeof o.fsrs === 'object' ? o.fsrs : {},
-          session: o.session || null,
-          settings: Object.assign({}, DEF.settings, o.settings || {}),
-          updated: Date.now()
-        };
-        curDeck = deckOf(S.settings.deck) ? S.settings.deck : curDeck;
-        buildDeckSet(); syncDeckUI();
-        save(true); syncTheme(); applySettingsUI(); go('home');
-        syncMarkFullDirty();
+        const res = await restoreLanguageBackup(targetLang, o);
+        if (!res.ok) { toast(res.error || '文件格式不对'); return; }
+        go('home');
         toast('进度已恢复');
       } catch (err) { toast('文件格式不对'); }
     };
@@ -2030,88 +2405,157 @@
     e.target.value = '';
   });
   $('#btn-reset').addEventListener('click', () => {
-    if (!confirm('确定清空所有学习进度？此操作不可恢复（建议先导出备份）。')) return;
-    S = JSON.parse(JSON.stringify(DEF));
-    save(true); syncTheme(); applySettingsUI(); go('home');
-    syncMarkFullDirty();
+    const langLabel = activeLang === 'ja' ? '日语' : '英语';
+    if (!confirm(`确定清空${langLabel}学习进度？此操作不可恢复（建议先导出备份）。`)) return;
+    resetLanguageProgress(activeLang);
+    go('home');
     toast('已清空');
   });
 
   function applySettingsUI() {
-    $('#set-phon').checked = S.settings.phon;
-    $('#set-auto-speak').checked = S.settings.autoSpeak;
-    $('#set-hide-ex').checked = S.settings.hideEx;
+    $('#set-phon').checked = D.phon;
+    $('#set-auto-speak').checked = D.autoSpeak;
+    $('#set-hide-ex').checked = D.hideEx;
     $('#set-hide-known').checked = S.settings.skipKnown;
-    $('#set-font').value = S.settings.font;
-    $('#set-theme').value = S.settings.theme || 'auto';
-    if ($('#set-desk-tod')) $('#set-desk-tod').value = S.settings.deskTod || 'auto';
-    const bg = S.settings.bg || 'desk';
+    $('#set-font').value = D.font;
+    $('#set-theme').value = D.theme || 'auto';
+    if ($('#set-desk-tod')) $('#set-desk-tod').value = D.deskTod || 'auto';
+    const bg = D.bg || 'desk';
     $('#bg-effects').hidden = bg === 'none';
-    bgBlur.value = S.settings.bgBlur ?? 0;
-    bgShade.value = S.settings.bgShade ?? 30;
+    bgBlur.value = D.bgBlur ?? 0;
+    bgShade.value = D.bgShade ?? 30;
     previewBgEffects();
     $$('#chips-bg .chip').forEach(c => c.classList.toggle('active', c.dataset.bg === bg));
   }
 
-  /* ---------------- 词库切换 ---------------- */
-  // 说明：标记按「单词+词库」分别记录，但熟悉的词在切换后仍保留在词表里。
-  // 未过的新词只来自当前选择的词库。
+  /* ---------------- 词库分片校验与事务化语言/词库切换 ---------------- */
+  function loadDeckShard(id, expectedLang) {
+    const d = deckOf(id);
+    if (!d) return Promise.reject(new Error('未知词库: ' + id));
+    const lang = expectedLang || d.lang || 'en';
+    if (!ALLOWED_LANGS.has(lang)) return Promise.reject(new Error('未知语言: ' + lang));
+    if ((d.lang || 'en') !== lang) return Promise.reject(new Error(`词库 ${id} 不属于语言 ${lang}`));
 
-  // 加载某个词库的数据分片（同一词库只加载一次）
-  const deckCache = new Map([[curDeck, ALL_WORDS]]);
-  function loadDeckScript(id) {
+    const validate = payload => {
+      if (!payload || typeof payload !== 'object') throw new Error('词库数据无效');
+      if (payload.id && payload.id !== id) throw new Error(`词库标识不匹配: ${payload.id} !== ${id}`);
+      if (payload.lang && payload.lang !== lang) throw new Error(`词库语言不匹配: ${payload.lang} !== ${lang}`);
+      if (!Array.isArray(payload.words)) throw new Error('词库缺少词条列表');
+      for (let i = 0; i < Math.min(payload.words.length, 5); i++) {
+        if (itemIdOf(payload.words[i]) < 0) throw new Error('词条缺少稳定编号');
+      }
+      return payload;
+    };
+
+    if (deckCache.has(id)) {
+      try { return Promise.resolve(validate(deckCache.get(id))); }
+      catch (e) { return Promise.reject(e); }
+    }
     return new Promise((resolve, reject) => {
-      if (deckCache.has(id)) { resolve(deckCache.get(id)); return; }
       const sc = document.createElement('script');
       sc.src = 'decks/' + id + '.js';
       sc.onload = () => {
-        const data = window.KV_DECK_WORDS || [];
-        deckCache.set(id, data);
-        resolve(data);
+        try {
+          const payload = window.KV_DECK_SHARDS && window.KV_DECK_SHARDS[id];
+          if (!payload) throw new Error('分片未注册: ' + id);
+          const valid = validate(payload);
+          deckCache.set(id, valid);
+          resolve(valid);
+        } catch (err) {
+          reject(err);
+        }
       };
       sc.onerror = () => reject(new Error('无法加载词库数据'));
       document.head.appendChild(sc);
     });
   }
 
-  async function applyDeck(id, opts) {
+  async function switchContext(targetLang, targetDeckId, opts) {
     opts = opts || {};
-    const d = deckOf(id);
-    if (!d || !d.ready) return;
-    if (id !== curDeck) {
+    if (!ALLOWED_LANGS.has(targetLang)) {
+      if (!opts.silent) toast('不支持的语言');
+      return false;
+    }
+    const d = deckOf(targetDeckId);
+    if (!d || !d.ready || (d.lang || 'en') !== targetLang) {
+      if (!opts.silent) toast('词库不可用');
+      return false;
+    }
+
+    const langChanging = targetLang !== activeLang;
+    const deckChanging = targetDeckId !== curDeck;
+
+    // 切换前先强制提交旧语言待保存改动；失败则中止切换
+    if (langChanging || deckChanging) {
+      if (saveTimers[activeLang]) {
+        const ok = saveForLang(activeLang, true);
+        if (!ok) {
+          if (!opts.silent) toast('保存当前进度失败，已取消切换');
+          return false;
+        }
+      }
+      try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) { }
+      closeCardMenu(); closeWord(); closeCurveModal(); closeMasterModal();
+      cardTrack = { i: -1, shownAt: 0, revealed: false, revealedAt: 0 };
+      swipeState = null;
+    }
+
+    const myGen = ++switchGen;
+    let shard;
+    if (deckChanging || !deckCache.has(targetDeckId)) {
       if (!opts.silent) toast('正在加载 ' + d.name + '…');
       try {
-        W = await loadDeckScript(id);
-        N = W.length;
+        shard = await loadDeckShard(targetDeckId, targetLang);
       } catch (e) {
-        if (!opts.silent) toast('词库加载失败：' + e.message);
-        return;
+        if (myGen === switchGen && !opts.silent) toast('词库加载失败：' + e.message);
+        return false;
       }
+    } else {
+      shard = deckCache.get(targetDeckId);
     }
-    curDeck = id;
-    S.settings.deck = id;
-    rebuildIndex();
+
+    // 快速连点 / 并发切换保护：只接受最新一次请求
+    if (myGen !== switchGen) return false;
+
+    activeLang = targetLang;
+    D.lang = targetLang;
+    S = langStates[targetLang];
+    syncMeta = langSyncMetas[targetLang];
+    curDeck = targetDeckId;
+    S.settings.deck = targetDeckId;
+    W = shard.words;
+    N = W.length;
     buildDeckSet();
-    if (!opts.fromSync) S.session = null;          // 换词库后旧会话作废
-    save(true);
-    if (!opts.fromSync) syncSettingsChanged();
+
+    // 同语言切换词库时作废旧会话（跨语言切换保留原语言未完成会话！）
+    if (!langChanging && deckChanging && !opts.fromSync) S.session = null;
+
+    saveDevice(true);
+    saveForLang(targetLang, true);
+    if (!opts.fromSync && !langChanging && deckChanging) syncSettingsChanged(targetLang);
     syncDeckUI();
+    syncPaint();
     renderHome();
     if (curView === 'list') renderList(true);
+    if (curView === 'export') renderExport();
+    return true;
   }
 
-  function rebuildIndex() {
-    wIndex.clear();
-    W.forEach(x => wIndex.set(x.w.toLowerCase(), x.i));
+  async function applyDeck(id, opts) {
+    const d = deckOf(id);
+    if (!d || !d.ready) return false;
+    return switchContext(d.lang || 'en', id, opts);
   }
 
   function syncDeckUI() {
-    const d = deckOf(curDeck) || {name: '考研英语'};
+    const d = deckOf(curDeck) || { name: activeLang === 'ja' ? 'JLPT N5' : '考研英语' };
     const el = document.getElementById('deck-name');
     if (el) el.textContent = d.name;
     const line = document.getElementById('deck-line');
     if (line) {
-      line.innerHTML = `当前词库 <b>${esc(d.name)}</b>　必备大纲 ${baseSet.size} 词 · 拓展派生 ${derivSet.size} 词`;
+      line.innerHTML = activeLang === 'ja'
+        ? `当前词库 <b>${esc(d.name)}</b>　参考词条 ${baseSet.size} 词`
+        : `当前词库 <b>${esc(d.name)}</b>　必备大纲 ${baseSet.size} 词 · 拓展派生 ${derivSet.size} 词`;
     }
   }
 
@@ -2138,16 +2582,16 @@
         const id = item.dataset.id;
         el.classList.remove('show');
         if (id !== curDeck) {
-          applyDeck(id).then(() => {
-            renderHome();
-            if (curView === 'list') renderList(true);
-            toast('已切换到 ' + (deckOf(id) || {}).name);
+          applyDeck(id).then(ok => {
+            if (ok) toast('已切换到 ' + (deckOf(id) || {}).name);
           });
         }
       });
     }
     const list = el.querySelector('.deck-list');
-    list.innerHTML = ALL_DECKS.map((d, i) => {
+    // P1 阶段仅展示已公开词库（英语六库）；日语待 P3 UI 集成后开放标签入口
+    const visibleDecks = ALL_DECKS.filter(d => d.public !== false);
+    list.innerHTML = visibleDecks.map(d => {
       const on = d.id === curDeck;
       const ini = d.name.slice(0, 1);
       const count = d.ready ? `${d.count} 词` : '即将支持';
@@ -2165,9 +2609,388 @@
 
   document.getElementById('deck-pill').addEventListener('click', openDeckPicker);
 
-  /* ---------------- 主力多端云同步（Cloudflare D1） ---------------- */
+  /* ---------------- 一次性英语 v2 → v3 安全迁移 ---------------- */
+  let enV2PosMapCache = null;
+  function loadEnV2PosMap(overrideMap) {
+    if (overrideMap) return Promise.resolve(overrideMap);
+    if (window.KV_EN_V2_POS_MAP) return Promise.resolve(window.KV_EN_V2_POS_MAP);
+    if (enV2PosMapCache) return Promise.resolve(enV2PosMapCache);
+    return new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = 'decks/en_v2_pos_map.js';
+      sc.onload = () => {
+        if (!window.KV_EN_V2_POS_MAP) { reject(new Error('迁移映射表未加载')); return; }
+        enV2PosMapCache = window.KV_EN_V2_POS_MAP;
+        resolve(enV2PosMapCache);
+      };
+      sc.onerror = () => reject(new Error('无法加载旧版词库映射表'));
+      document.head.appendChild(sc);
+    });
+  }
+
+  function buildEnWordToIdMap(map) {
+    // 优先使用已加载的 kaoyan/en_v2_pos_map 构造稳定 itemId（与 data/en/item_registry.json 一致）
+    const out = new Map();
+    let nextId = 0;
+    const deckOrder = ['kaoyan', 'cet4', 'cet6', 'ielts', 'toefl', 'gre'];
+    const vocab = map.vocab || [];
+    for (const dId of deckOrder) {
+      const arr = (map.decks && map.decks[dId]) || [];
+      for (const vIdx of arr) {
+        const w = vocab[vIdx];
+        if (w !== undefined && !out.has(w)) {
+          out.set(w, nextId++);
+        }
+      }
+    }
+    return out;
+  }
+
+  function fingerprintLegacy(src) {
+    const str = JSON.stringify({
+      u: (src && src.updated) || 0,
+      m: src && src.marks ? Object.keys(src.marks).length : 0,
+      f: src && src.fsrs ? Object.keys(src.fsrs).length : 0,
+      d: (src && src.settings && src.settings.deck) || ''
+    });
+    return sha256Fallback(str).slice(0, 16);
+  }
+
+  function resolveLegacyEnKey(rawKey, legacy, map, wordToId) {
+    if (!/^\d+$/.test(String(rawKey))) return { status: 'invalid', reason: 'non-integer-key' };
+    const num = Number(rawKey);
+    if (!Number.isSafeInteger(num) || num < 0) return { status: 'invalid', reason: 'out-of-range' };
+    const deckOrder = ['kaoyan', 'cet4', 'cet6', 'ielts', 'toefl', 'gre'];
+    const vocab = map.vocab || [];
+    const globalRanges = map.globalRanges || {};
+    const maxPos = Math.max(...deckOrder.map(d => ((map.decks && map.decks[d]) || []).length));
+
+    // 若显式声明来源词库且索引落在该词库范围内，则可直接确认
+    const prov = legacy && legacy._provenanceDeck;
+    if (prov && map.decks && map.decks[prov] && num < map.decks[prov].length) {
+      const w = vocab[map.decks[prov][num]];
+      const itemId = wordToId.get(w);
+      if (itemId !== undefined) return { status: 'resolved', itemId, word: w, deck: prov };
+    }
+
+    // 超出最大分片数组长度，仅按全局 x.i 范围唯一解析
+    if (num >= maxPos) {
+      for (const dId of deckOrder) {
+        const range = globalRanges[dId];
+        if (range && num >= range[0] && num <= range[1]) {
+          const pos = num - range[0];
+          const w = vocab[map.decks[dId][pos]];
+          const itemId = wordToId.get(w);
+          if (itemId !== undefined) return { status: 'resolved', itemId, word: w, deck: dId };
+        }
+      }
+      return { status: 'invalid', reason: 'beyond-global-range' };
+    }
+
+    // 收集所有可能对应的 (deck, word, itemId)
+    const cands = [];
+    const seenIds = new Set();
+    for (const dId of deckOrder) {
+      const arr = (map.decks && map.decks[dId]) || [];
+      if (num >= arr.length) continue;
+      const w = vocab[arr[num]];
+      const itemId = wordToId.get(w);
+      const kind = (map.kinds && map.kinds[dId] && map.kinds[dId][num]) || 'b';
+      if (itemId === undefined) continue;
+      cands.push({ deck: dId, word: w, itemId, kind });
+      seenIds.add(itemId);
+    }
+    if (seenIds.size === 0) return { status: 'invalid', reason: 'no-candidate' };
+    if (seenIds.size === 1) {
+      const only = cands[0];
+      return { status: 'resolved', itemId: only.itemId, word: only.word, deck: only.deck };
+    }
+    // 多个候选指向不同单词：禁止依据 settings.deck 猜测，进入待确认区
+    return { status: 'ambiguous', candidates: cands };
+  }
+
+  async function migrateLegacyV2(opts) {
+    opts = opts || {};
+    const tmpKey = langLsKey('en') + '.tmp';
+    // 1. 收集来源（备份传入 / localStorage / IndexedDB）
+    let lsRaw = null, idbRaw = null, lsCorrupt = false;
+    let sourceLabel = 'none';
+    if (opts.backupPayload) {
+      lsRaw = opts.backupPayload;
+      sourceLabel = 'backup';
+    } else {
+      try {
+        const s = localStorage.getItem(LEGACY_LS_KEY);
+        if (s !== null) lsRaw = JSON.parse(s);
+      } catch (e) { lsCorrupt = true; }
+      try { idbRaw = await IDB.get(LEGACY_IDB_KEY); } catch (e) { }
+    }
+
+    if (lsCorrupt && !idbRaw) {
+      const receipt = { status: 'error', reason: 'corrupt-v2-ls', at: Date.now() };
+      try { localStorage.setItem(MIGRATION_LS_KEY, JSON.stringify(receipt)); } catch (e) { }
+      return { ok: false, error: '旧版进度损坏，已保留原始数据', receipt };
+    }
+    if (!lsRaw && !idbRaw) return { ok: true, skipped: true, reason: 'no-legacy-data' };
+
+    // 显式拒绝缺失 lang 的 v3 数据
+    for (const r of [lsRaw, idbRaw]) {
+      if (r && typeof r === 'object' && r.v >= 3 && !ALLOWED_LANGS.has(r.lang)) {
+        return { ok: false, error: '检测到缺失语言标识的 v3 数据，拒绝按旧版迁移' };
+      }
+    }
+
+    // 选取更新的副本，同时保留另一份在备份收据中
+    let primary = lsRaw || idbRaw;
+    if (lsRaw && idbRaw) {
+      if ((idbRaw.updated || 0) > (lsRaw.updated || 0)) {
+        primary = idbRaw;
+        sourceLabel = 'idb-newer';
+      } else {
+        primary = lsRaw;
+        sourceLabel = 'ls-newer';
+      }
+    } else if (!opts.backupPayload) {
+      sourceLabel = lsRaw ? 'ls-only' : 'idb-only';
+    }
+
+    const fp = fingerprintLegacy(primary);
+    // 幂等保护：同一指纹已完成迁移且无未完成 .tmp 时直接跳过
+    let prevReceipt = null;
+    try { prevReceipt = JSON.parse(localStorage.getItem(MIGRATION_LS_KEY) || 'null'); } catch (e) { }
+    const hasTmp = !!localStorage.getItem(tmpKey);
+    if (!opts.force && !opts.backupPayload && prevReceipt && prevReceipt.status === 'done' &&
+        prevReceipt.sourceFingerprint === fp && !hasTmp) {
+      return { ok: true, skipped: true, reason: 'already-migrated', receipt: prevReceipt };
+    }
+
+    let map;
+    try { map = await loadEnV2PosMap(opts.map); }
+    catch (e) { return { ok: false, error: e.message }; }
+    const wordToId = buildEnWordToIdMap(map);
+
+    // 读取现有 v3.en（若新设备已有新版进度，先读取并优先保留新版）
+    const hadExistingV3 = !!localStorage.getItem(langLsKey('en'));
+    const preV3Snap = hadExistingV3 ? cloneObj(langStates.en) : null;
+    const baseState = hadExistingV3 ? cloneObj(langStates.en) : emptyLangState('en');
+
+    // 备份收据先落盘
+    const backupReceipt = {
+      status: 'in_progress',
+      sourceLabel,
+      sourceFingerprint: fp,
+      hadExistingV3,
+      preV3Snapshot: preV3Snap,
+      legacyBackup: { ls: lsRaw, idb: idbRaw },
+      startedAt: Date.now()
+    };
+    try { localStorage.setItem(MIGRATION_LS_KEY, JSON.stringify(backupReceipt)); } catch (e) { }
+
+    const legacyMarks = (primary.marks && typeof primary.marks === 'object') ? primary.marks : {};
+    const legacyFsrs = (primary.fsrs && typeof primary.fsrs === 'object') ? primary.fsrs : {};
+    const allKeys = [...new Set([...Object.keys(legacyMarks), ...Object.keys(legacyFsrs)])];
+
+    const newPendingAmbig = baseState.pendingReview.ambiguous.slice();
+    const newPendingInv = baseState.pendingReview.invalid.slice();
+    let migratedCount = 0, ambiguousCount = 0, invalidCount = 0;
+
+    for (const k of allKeys) {
+      const mVal = legacyMarks[k];
+      const fVal = legacyFsrs[k];
+      const res = resolveLegacyEnKey(k, primary, map, wordToId);
+      if (res.status === 'resolved') {
+        const id = res.itemId;
+        const v3HasMark = baseState.marks[id] !== undefined;
+        const v3HasFsrs = baseState.fsrs[id] !== undefined;
+        if (v3HasMark || v3HasFsrs) {
+          const v3Time = (baseState.fsrs[id] && baseState.fsrs[id].last) || baseState.updated || 0;
+          const v2Time = (fVal && fVal.last) || primary.updated || 0;
+          if (v3Time >= v2Time) {
+            // 已有新版且较新，保留新版不静默覆盖，记录待确认冲突
+            if (mVal !== undefined && mVal !== baseState.marks[id]) {
+              newPendingAmbig.push({
+                legacyKey: k, mark: mVal, fsrs: fVal || null,
+                source: 'v2-vs-v3-conflict',
+                hintDeck: (primary.settings && primary.settings.deck) || '',
+                candidates: [{ deck: res.deck, word: res.word, itemId: id }]
+              });
+              ambiguousCount++;
+            } else {
+              migratedCount++;
+            }
+            continue;
+          }
+        }
+        if (mVal === 1 || mVal === 2 || mVal === 3) baseState.marks[id] = mVal;
+        if (fVal && typeof fVal === 'object') baseState.fsrs[id] = cloneObj(fVal);
+        migratedCount++;
+      } else if (res.status === 'ambiguous') {
+        newPendingAmbig.push({
+          legacyKey: k,
+          mark: mVal !== undefined ? mVal : null,
+          fsrs: fVal ? cloneObj(fVal) : null,
+          source: sourceLabel,
+          hintDeck: (primary.settings && primary.settings.deck) || '',
+          candidates: res.candidates
+        });
+        ambiguousCount++;
+      } else {
+        newPendingInv.push({
+          legacyKey: k,
+          mark: mVal !== undefined ? mVal : null,
+          fsrs: fVal ? cloneObj(fVal) : null,
+          source: sourceLabel,
+          reason: res.reason
+        });
+        invalidCount++;
+      }
+    }
+
+    // 迁移未完成会话：无法统一定位则保留原始副本，不启动错位会话
+    if (primary.session && Array.isArray(primary.session.ids) && primary.session.ids.length) {
+      const resolvedIds = [];
+      let allOk = true;
+      for (const sid of primary.session.ids) {
+        const sr = resolveLegacyEnKey(String(sid), primary, map, wordToId);
+        if (sr.status === 'resolved') resolvedIds.push(sr.itemId);
+        else { allOk = false; break; }
+      }
+      if (allOk && !baseState.session) {
+        baseState.session = Object.assign({}, cloneObj(primary.session), { ids: resolvedIds });
+      } else if (!allOk) {
+        baseState.pendingReview.legacySession = cloneObj(primary.session);
+        if (!hadExistingV3) baseState.session = null;
+      }
+    }
+
+    // 迁移英语偏好（保留现有设备外观设置仅在首次迁移时从 v2 读取）
+    if (primary.settings && typeof primary.settings === 'object') {
+      if (!hadExistingV3) {
+        for (const k of LANG_SETTING_KEYS) {
+          if (primary.settings[k] !== undefined && deckOf(k === 'deck' ? primary.settings[k] : 'kaoyan')) {
+            baseState.settings[k] = primary.settings[k];
+          }
+        }
+        const dk = deckOf(baseState.settings.deck);
+        if (!dk || (dk.lang || 'en') !== 'en') baseState.settings.deck = 'kaoyan';
+      }
+      if (!localStorage.getItem(DEVICE_LS_KEY)) {
+        for (const k of DEVICE_KEYS) {
+          if (primary.settings[k] !== undefined) D[k] = primary.settings[k];
+        }
+        persistDeviceLS();
+      }
+    }
+
+    baseState.pendingReview = {
+      ambiguous: newPendingAmbig,
+      invalid: newPendingInv,
+      legacySession: baseState.pendingReview.legacySession || null
+    };
+    baseState.rev = (baseState.rev || 0) + 1;
+    baseState.updated = Date.now();
+
+    // 临时写入 -> 回读校验（零静默丢弃） -> 原子落盘
+    const expectedTotal = allKeys.length;
+    if (migratedCount + ambiguousCount + invalidCount !== expectedTotal) {
+      return { ok: false, error: '迁移校验失败：数量不守恒' };
+    }
+    try {
+      localStorage.setItem(tmpKey, JSON.stringify(baseState));
+      const readBack = JSON.parse(localStorage.getItem(tmpKey));
+      if (!readBack || readBack.lang !== 'en' || readBack.v !== SCHEMA) {
+        throw new Error('回读校验失败');
+      }
+      if (!persistLangLS('en', readBack)) throw new Error('写入 v3 失败');
+      localStorage.removeItem(tmpKey);
+    } catch (e) {
+      const errReceipt = Object.assign({}, backupReceipt, { status: 'error', error: e.message, failedAt: Date.now() });
+      try { localStorage.setItem(MIGRATION_LS_KEY, JSON.stringify(errReceipt)); } catch (e2) { }
+      return { ok: false, error: e.message, receipt: errReceipt };
+    }
+
+    langStates.en = baseState;
+    if (activeLang === 'en') S = baseState;
+    await IDB.put(cloneObj(baseState), langIdbKey('en'));
+
+    const doneReceipt = {
+      status: 'done',
+      sourceLabel,
+      sourceFingerprint: fp,
+      hadExistingV3,
+      preV3Snapshot: preV3Snap,
+      counts: {
+        total: expectedTotal,
+        migrated: migratedCount,
+        ambiguous: ambiguousCount,
+        invalid: invalidCount
+      },
+      completedAt: Date.now()
+    };
+    try { localStorage.setItem(MIGRATION_LS_KEY, JSON.stringify(doneReceipt)); } catch (e) { }
+    await IDB.put(doneReceipt, MIGRATION_IDB_KEY);
+    return { ok: true, receipt: doneReceipt };
+  }
+
+  function rollbackLegacyV2() {
+    let receipt = null;
+    try { receipt = JSON.parse(localStorage.getItem(MIGRATION_LS_KEY) || 'null'); } catch (e) { }
+    if (!receipt) return { ok: false, error: '没有可回滚的迁移记录' };
+    if (receipt.hadExistingV3 && receipt.preV3Snapshot) {
+      langStates.en = receipt.preV3Snapshot;
+      persistLangLS('en', receipt.preV3Snapshot);
+      IDB.put(cloneObj(receipt.preV3Snapshot), langIdbKey('en'));
+    } else {
+      langStates.en = emptyLangState('en');
+      try { localStorage.removeItem(langLsKey('en')); } catch (e) { }
+      IDB.del(langIdbKey('en'));
+    }
+    if (activeLang === 'en') {
+      S = langStates.en;
+      buildDeckSet(); syncDeckUI();
+      if (curView === 'home') renderHome();
+    }
+    receipt.status = 'rolled_back';
+    receipt.rolledBackAt = Date.now();
+    try { localStorage.setItem(MIGRATION_LS_KEY, JSON.stringify(receipt)); } catch (e) { }
+    return { ok: true };
+  }
+
+  function previewPendingMigration(lang) {
+    const st = langStates[lang || 'en'];
+    return st ? cloneObj(st.pendingReview) : null;
+  }
+  function exportPendingMigration(lang) {
+    return JSON.stringify({ lang: lang || 'en', exportedAt: Date.now(), pendingReview: previewPendingMigration(lang || 'en') });
+  }
+  function confirmPendingMigrationItem(legacyKey, chosenItemId, lang) {
+    const targetLang = lang || 'en';
+    const st = langStates[targetLang];
+    if (!st || !st.pendingReview) return false;
+    const idx = st.pendingReview.ambiguous.findIndex(x => String(x.legacyKey) === String(legacyKey));
+    if (idx < 0) return false;
+    const entry = st.pendingReview.ambiguous[idx];
+    if (!entry.candidates || !entry.candidates.some(c => c.itemId === chosenItemId)) return false;
+    if (entry.mark === 1 || entry.mark === 2 || entry.mark === 3) st.marks[chosenItemId] = entry.mark;
+    if (entry.fsrs) st.fsrs[chosenItemId] = cloneObj(entry.fsrs);
+    st.pendingReview.ambiguous.splice(idx, 1);
+    saveForLang(targetLang, true);
+    if (targetLang === activeLang && curView === 'home') renderHome();
+    return true;
+  }
+  function dismissPendingMigrationItem(legacyKey, lang) {
+    const targetLang = lang || 'en';
+    const st = langStates[targetLang];
+    if (!st || !st.pendingReview) return false;
+    const idx = st.pendingReview.ambiguous.findIndex(x => String(x.legacyKey) === String(legacyKey));
+    if (idx < 0) return false;
+    st.pendingReview.ambiguous.splice(idx, 1);
+    saveForLang(targetLang, true);
+    return true;
+  }
+
+  /* ---------------- 主力多端云同步（Cloudflare D1，按语言独立元数据） ---------------- */
   const SYNC_CFG_KEY = 'kv.sync.cfg.v1';
-  const SYNC_META_KEY = 'kv.sync.meta.v1';
   const SYNC_PUSH_DEBOUNCE = 20000;   // 静默 20s 后合并推送，极度省流
   const SYNC_PULL_COOLDOWN = 60000;   // 前台切换拉取冷却 60s
 
@@ -2183,24 +3006,28 @@
   function saveSyncCfg(cfg) {
     try { localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(cfg)); } catch (e) { }
   }
-  function loadSyncMeta() {
+  function loadSyncMetaFor(lang) {
     try {
-      const m = JSON.parse(localStorage.getItem(SYNC_META_KEY) || '{}');
+      const m = JSON.parse(localStorage.getItem(syncMetaKeyFor(lang)) || '{}');
       return {
         ver: m.ver || 0,
         lastSyncAt: m.lastSyncAt || 0,
         dirty: !!m.dirty,
         fullReplace: !!m.fullReplace,
+        resetGen: m.resetGen || 0,
         pendingMarks: m.pendingMarks && typeof m.pendingMarks === 'object' ? m.pendingMarks : {}
       };
     } catch (e) {
-      return { ver: 0, lastSyncAt: 0, dirty: false, fullReplace: false, pendingMarks: {} };
+      return { ver: 0, lastSyncAt: 0, dirty: false, fullReplace: false, resetGen: 0, pendingMarks: {} };
     }
   }
-  let syncMeta = loadSyncMeta();
-  function saveSyncMeta() {
-    try { localStorage.setItem(SYNC_META_KEY, JSON.stringify(syncMeta)); } catch (e) { }
+  const langSyncMetas = { en: loadSyncMetaFor('en'), ja: loadSyncMetaFor('ja') };
+  let syncMeta = langSyncMetas[activeLang];
+  function saveSyncMetaFor(lang) {
+    const target = lang || activeLang;
+    try { localStorage.setItem(syncMetaKeyFor(target), JSON.stringify(langSyncMetas[target])); } catch (e) { }
   }
+  function saveSyncMeta() { saveSyncMetaFor(activeLang); }
 
   // 纯 JS SHA-256（兜底非安全上下文 / file:// / jsdom）
   function sha256Fallback(ascii) {
@@ -2489,25 +3316,34 @@
     }
   }
 
-  function syncMarkChanged(i, val) {
-    syncMeta.pendingMarks[i] = val;
-    syncMeta.dirty = true;
-    saveSyncMeta();
-    syncPaint();
+  function syncMarkChanged(i, val, targetLang) {
+    const lang = targetLang || activeLang;
+    const meta = langSyncMetas[lang];
+    if (!meta) return;
+    meta.pendingMarks[i] = val;
+    meta.dirty = true;
+    saveSyncMetaFor(lang);
+    if (lang === activeLang) syncPaint();
     syncSchedulePush(false);
   }
-  function syncSettingsChanged() {
-    syncMeta.dirty = true;
-    saveSyncMeta();
-    syncPaint();
+  function syncSettingsChanged(targetLang) {
+    const lang = targetLang || activeLang;
+    const meta = langSyncMetas[lang];
+    if (!meta) return;
+    meta.dirty = true;
+    saveSyncMetaFor(lang);
+    if (lang === activeLang) syncPaint();
     syncSchedulePush(false);
   }
-  function syncMarkFullDirty() {
-    syncMeta.fullReplace = true;
-    syncMeta.pendingMarks = {};
-    syncMeta.dirty = true;
-    saveSyncMeta();
-    syncPaint();
+  function syncMarkFullDirty(targetLang) {
+    const lang = targetLang || activeLang;
+    const meta = langSyncMetas[lang];
+    if (!meta) return;
+    meta.fullReplace = true;
+    meta.pendingMarks = {};
+    meta.dirty = true;
+    saveSyncMetaFor(lang);
+    if (lang === activeLang) syncPaint();
     syncSchedulePush(true);
   }
 
@@ -2521,39 +3357,47 @@
     }, soon ? 1200 : SYNC_PUSH_DEBOUNCE);
   }
 
-  function mergeRemoteIntoLocal(remote) {
+  function mergeRemoteIntoLocal(remote, targetLang) {
     if (!remote) return;
-    const base = syncMeta.fullReplace ? S.marks : Object.assign({}, remote.marks);
-    if (!syncMeta.fullReplace) {
+    const lang = targetLang || activeLang;
+    const st = langStates[lang];
+    const meta = langSyncMetas[lang];
+    if (!st || !meta) return;
+    const base = meta.fullReplace ? st.marks : Object.assign({}, remote.marks);
+    if (!meta.fullReplace) {
       // 将本地尚未推送的增量标记覆盖到远端基底，实现无损多端合并
-      for (const k in syncMeta.pendingMarks) {
-        const v = syncMeta.pendingMarks[k];
+      for (const k in meta.pendingMarks) {
+        const v = meta.pendingMarks[k];
         if (v === 0) delete base[k]; else base[k] = v;
       }
       // 合并 FSRS 记录：同一词保留最近一次学习记录
       const mergedFsrs = Object.assign({}, remote.fsrs || {});
-      for (const k in S.fsrs) {
-        const loc = S.fsrs[k];
+      for (const k in st.fsrs) {
+        const loc = st.fsrs[k];
         const rem = mergedFsrs[k];
         if (!rem || (loc && (loc.last || 0) >= (rem.last || 0))) mergedFsrs[k] = loc;
       }
-      S.fsrs = mergedFsrs;
+      st.fsrs = mergedFsrs;
       // 如果本地没有未推送改动且远端较新，则仅合并词库与过词范围（保留本机外观与主题设置）
-      if (!syncMeta.dirty && remote.settings && (remote.updated || 0) > (S.updated || 0)) {
+      if (!meta.dirty && remote.settings && (remote.updated || 0) > (st.updated || 0)) {
         for (const k of SYNC_SETTING_KEYS) {
-          if (remote.settings[k] !== undefined) S.settings[k] = remote.settings[k];
+          if (remote.settings[k] !== undefined) st.settings[k] = remote.settings[k];
         }
       }
     }
-    S.marks = base;
-    S.updated = Math.max(S.updated || 0, remote.updated || 0, Date.now());
-    const targetDeck = deckOf(S.settings.deck) ? S.settings.deck : curDeck;
+    st.marks = base;
+    st.updated = Math.max(st.updated || 0, remote.updated || 0, Date.now());
+    if (lang !== activeLang) {
+      saveForLang(lang, true);
+      return;
+    }
+    const targetDeck = deckOf(st.settings.deck) && (deckOf(st.settings.deck).lang || 'en') === lang ? st.settings.deck : curDeck;
     if (targetDeck !== curDeck) {
       applyDeck(targetDeck, { silent: true, fromSync: true });
     } else {
       buildDeckSet();
       syncDeckUI();
-      save(true);
+      saveForLang(lang, true);
       applySettingsUI();
       if (curView === 'home') renderHome();
       else if (curView === 'list') renderList(false);
@@ -2577,18 +3421,21 @@
     if (syncBusy) return false;
     if (opts.silent && Date.now() < syncBackoffUntil) return false;
 
+    const reqLang = activeLang;
+    const reqState = langStates[reqLang];
+    const reqMeta = langSyncMetas[reqLang];
     syncBusy = true;
     syncPaint();
     const msgEl = $('#sync-msg');
     if (msgEl && !opts.silent) msgEl.textContent = '同步中…';
 
     try {
-      const uid = await syncKeyToUid(cfg.key, activeDeckLang());
+      const uid = await syncKeyToUid(cfg.key, reqLang);
 
       // 1. 若并非纯推送模式，先带 If-None-Match 做 304 零流量拉取检查
       if (!opts.pushOnly) {
         const getHeaders = { 'X-Sync-Uid': uid };
-        if (syncMeta.ver > 0) getHeaders['If-None-Match'] = `"v${syncMeta.ver}"`;
+        if (reqMeta.ver > 0) getHeaders['If-None-Match'] = `"v${reqMeta.ver}"`;
         const r = await fetch(ep, { method: 'GET', headers: getHeaders, cache: 'no-store' });
         syncLastPullAt = Date.now();
 
@@ -2596,16 +3443,16 @@
           // 云端无变化，0 字节下载
         } else if (r.status === 404) {
           // 云端尚无记录：如果本地有数据则自动初始化推送
-          syncMeta.ver = 0;
-          if (Object.keys(S.marks).length > 0 || !opts.pullOnly) syncMeta.dirty = true;
+          reqMeta.ver = 0;
+          if (Object.keys(reqState.marks).length > 0 || !opts.pullOnly) reqMeta.dirty = true;
         } else if (r.ok) {
           const data = await r.json();
           const remote = unpackSyncPayload(data.payload);
-          syncMeta.ver = data.ver || 1;
-          mergeRemoteIntoLocal(remote);
-          if (!syncMeta.dirty) {
-            syncMeta.lastSyncAt = Date.now();
-            saveSyncMeta();
+          reqMeta.ver = data.ver || 1;
+          if (reqLang === activeLang) mergeRemoteIntoLocal(remote, reqLang);
+          if (!reqMeta.dirty) {
+            reqMeta.lastSyncAt = Date.now();
+            saveSyncMetaFor(reqLang);
           }
         } else if (r.status === 429 || r.status === 503) {
           throw new Error('服务暂时繁忙，请稍后再试');
@@ -2615,13 +3462,13 @@
       }
 
       // 2. 若本地有未同步改动，则乐观锁推送（遇 409 自动合并并重试一次）
-      if (syncMeta.dirty && !opts.pullOnly) {
+      if (reqMeta.dirty && !opts.pullOnly && reqLang === activeLang) {
         for (let attempt = 0; attempt < 2; attempt++) {
           const payload = packSyncPayload();
           const putHeaders = {
             'Content-Type': 'application/json',
             'X-Sync-Uid': uid,
-            'If-Match': syncMeta.fullReplace ? '*' : `"v${syncMeta.ver}"`
+            'If-Match': reqMeta.fullReplace ? '*' : `"v${reqMeta.ver}"`
           };
           const pr = await fetch(ep, {
             method: 'PUT',
@@ -2632,21 +3479,20 @@
 
           if (pr.ok) {
             const pdata = await pr.json();
-            syncMeta.ver = pdata.ver || (syncMeta.ver + 1);
-            syncMeta.dirty = false;
-            syncMeta.fullReplace = false;
-            syncMeta.pendingMarks = {};
-            syncMeta.lastSyncAt = Date.now();
-            saveSyncMeta();
+            reqMeta.ver = pdata.ver || (reqMeta.ver + 1);
+            reqMeta.dirty = false;
+            reqMeta.fullReplace = false;
+            reqMeta.pendingMarks = {};
+            reqMeta.lastSyncAt = Date.now();
+            saveSyncMetaFor(reqLang);
             break;
           } else if (pr.status === 409) {
             const cdata = await pr.json();
-            syncMeta.ver = cdata.ver || 0;
-            if (cdata.payload) {
+            reqMeta.ver = cdata.ver || 0;
+            if (cdata.payload && reqLang === activeLang) {
               const remote = unpackSyncPayload(cdata.payload);
-              mergeRemoteIntoLocal(remote);
+              mergeRemoteIntoLocal(remote, reqLang);
             }
-            // 继续下一轮循环把合并结果推上去
           } else {
             throw new Error('同步失败，请稍后重试');
           }
@@ -2689,8 +3535,9 @@
     const endpoint = ($('#sync-endpoint').value || '').trim();
     saveSyncCfg({ key, endpoint });
     if (key !== prev.key) {
-      syncMeta = { ver: 0, lastSyncAt: 0, dirty: Object.keys(S.marks).length > 0, fullReplace: false, pendingMarks: Object.assign({}, S.marks) };
-      saveSyncMeta();
+      langSyncMetas[activeLang] = { ver: 0, lastSyncAt: 0, dirty: Object.keys(S.marks).length > 0, fullReplace: false, resetGen: S.resetGen || 0, pendingMarks: Object.assign({}, S.marks) };
+      syncMeta = langSyncMetas[activeLang];
+      saveSyncMetaFor(activeLang);
     }
     syncPaint();
     if (key) await syncNow({ silent: false });
@@ -2720,8 +3567,9 @@
     if (cur.key === key) { syncNow({ silent: true }); return; }
     if (confirm('检测到云同步配对码：\n' + key + '\n\n是否绑定此同步码并立即与云端合并进度？')) {
       saveSyncCfg({ key, endpoint: cur.endpoint || '' });
-      syncMeta = { ver: 0, lastSyncAt: 0, dirty: false, fullReplace: false, pendingMarks: Object.assign({}, S.marks) };
-      saveSyncMeta();
+      langSyncMetas[activeLang] = { ver: 0, lastSyncAt: 0, dirty: false, fullReplace: false, resetGen: S.resetGen || 0, pendingMarks: Object.assign({}, S.marks) };
+      syncMeta = langSyncMetas[activeLang];
+      saveSyncMetaFor(activeLang);
       syncPaint();
       syncNow({ silent: false });
     }
@@ -2791,11 +3639,9 @@
       const r = await davProxyRequest(cfg, 'GET');
       if (!r.ok) throw new Error('连接失败，请检查地址与账号密码');
       const o = JSON.parse(await r.text());
-      const cand = normalize(o);
-      if (!cand) throw new Error('格式不对');
-      if (!confirm('用坚果云备份覆盖本机进度？\n备份中已标记 ' + Object.keys(cand.marks).length + ' 词')) return;
-      S = cand; S.updated = Date.now(); save(true); syncTheme(); applySettingsUI(); go('home');
-      syncMarkFullDirty();
+      const res = await restoreLanguageBackup(activeLang, o);
+      if (!res.ok) throw new Error(res.error || '格式不对');
+      go('home');
       $('#dav-msg').textContent = '已从坚果云恢复';
       toast('已从坚果云恢复');
     } catch (e) {
@@ -2848,16 +3694,107 @@
     else if (e.key === 'ArrowRight') { mark(0); }
   });
 
+  /* ---------------- 测试与内部调试接口（P1 语言隔离 & 迁移验收） ---------------- */
+  window.__VP_TEST__ = {
+    getState: lang => cloneObj(langStates[lang || activeLang]),
+    getDevice: () => cloneObj(D),
+    getActiveLang: () => activeLang,
+    getCurrentDeck: () => curDeck,
+    getWords: () => W,
+    getSyncMeta: lang => cloneObj(langSyncMetas[lang || activeLang]),
+    registerDeck: registerDeckPayload,
+    switchContext,
+    loadDeckShard,
+    setMarkFor: (lang, id, val) => { setMark(id, val, lang); saveForLang(lang, true); },
+    recordFsrsFor: (lang, id, rating, now) => {
+      const st = langStates[lang];
+      const next = fsrsReview(st.fsrs[id], rating, now || Date.now());
+      st.fsrs[id] = next;
+      const m = fsrsToMark(next, rating);
+      setMark(id, m, lang);
+      saveForLang(lang, true);
+      return { card: next, mark: m };
+    },
+    setCurveFor: (lang, id, sVal, markVal) => {
+      const st = langStates[lang];
+      const now = Date.now();
+      st.fsrs[id] = { s: sVal, d: 4.5, due: now + 7 * DAY_MS, last: now, reps: 2, lapses: 0, st: 2, mute: 0 };
+      setMark(id, markVal, lang);
+      saveForLang(lang, true);
+    },
+    muteFor: (lang, id) => {
+      const st = langStates[lang];
+      const now = Date.now();
+      st.fsrs[id] = { s: 3650, d: 1.0, due: now + 3650 * DAY_MS, last: now, reps: 15, lapses: 0, st: 2, mute: 1 };
+      setMark(id, 1, lang);
+      saveForLang(lang, true);
+    },
+    resetLanguageProgress,
+    buildLanguageBackup,
+    restoreLanguageBackup,
+    saveForLang,
+    scheduleSaveForLang: lang => saveForLang(lang, false),
+    reorderActiveWordsForTest: () => {
+      W = W.slice().reverse();
+      buildDeckSet();
+    },
+    migrateLegacyV2,
+    rollbackLegacyV2,
+    previewPendingMigration,
+    exportPendingMigration,
+    confirmPendingMigrationItem,
+    dismissPendingMigrationItem,
+    getWordById: wordById,
+    findWords
+  };
+
   /* ---------------- 启动 ---------------- */
   async function boot() {
-    // 词库：读上次选择，没有就用第一个可用词库
+    // 1. 尝试安全迁移旧版英语 v2（若存在且未完成）
+    try {
+      await migrateLegacyV2();
+    } catch (e) { }
+
+    // 2. 用 IndexedDB 里的较新副本对齐（设备设置 & 英语/日语分区各自独立比对）
+    try {
+      const devChanged = await hydrateDeviceFromIDB();
+      if (devChanged) activeLang = ALLOWED_LANGS.has(D.lang) ? D.lang : 'en';
+      await hydrateFromIDB('en');
+      await hydrateFromIDB('ja');
+    } catch (e) { }
+
+    S = langStates[activeLang];
+    syncMeta = langSyncMetas[activeLang];
+
+    // 3. 确定当前词库并校验加载对应分片
     const savedDeck = S.settings.deck;
-    if (!savedDeck || !deckOf(savedDeck)) {
-      curDeck = (ALL_DECKS.find(d => d.ready) || { id: 'kaoyan' }).id;
+    const dk = deckOf(savedDeck);
+    if (!dk || !dk.ready || (dk.lang || 'en') !== activeLang) {
+      curDeck = defaultDeckForLang(activeLang);
       S.settings.deck = curDeck;
     } else {
       curDeck = savedDeck;
     }
+
+    if (deckCache.has(curDeck)) {
+      W = deckCache.get(curDeck).words;
+      N = W.length;
+    } else {
+      try {
+        const shard = await loadDeckShard(curDeck, activeLang);
+        W = shard.words;
+        N = W.length;
+      } catch (e) {
+        activeLang = 'en';
+        D.lang = 'en';
+        S = langStates.en;
+        syncMeta = langSyncMetas.en;
+        curDeck = 'kaoyan';
+        W = (deckCache.get('kaoyan') || { words: ALL_WORDS }).words;
+        N = W.length;
+      }
+    }
+
     initIndex();
     buildDeckSet();
     syncTheme();
@@ -2870,12 +3807,6 @@
     }
 
     go('home');
-
-    // 用 IndexedDB 里的副本对齐（比 localStorage 更新时覆盖）
-    try {
-      const changed = await hydrateFromIDB();
-      if (changed) { syncTheme(); applySettingsUI(); renderHome(); }
-    } catch (e) { }
     syncLoadInputs();
     syncPaint();
     checkSyncHash();
@@ -2884,10 +3815,10 @@
     if (loadSyncCfg().key) syncNow({ silent: true });
 
     // 每 30 秒补存（有未完成会话时）
-    setInterval(() => { if (saveTimer) return; if (S.session) save(true); }, 30000);
+    setInterval(() => { if (saveTimers[activeLang]) return; if (S.session) save(true); }, 30000);
     // 动态书桌每 60 秒检查一次时段，跨时段自动柔和过渡光照与主题
     setInterval(() => {
-      if ((S.settings.bg || 'desk') === 'desk' && (S.settings.deskTod || 'auto') === 'auto') syncTheme();
+      if ((D.bg || 'desk') === 'desk' && (D.deskTod || 'auto') === 'auto') syncTheme();
     }, 60000);
 
     // 切后台/关闭前存盘并尝试低开销推送；切回前台冷却 60s 后拉取
@@ -2896,7 +3827,7 @@
         save(true);
         if (syncMeta.dirty && loadSyncCfg().key) syncNow({ silent: true, pushOnly: true, keepalive: true });
       } else {
-        if ((S.settings.bg || 'desk') === 'desk') syncTheme();
+        if ((D.bg || 'desk') === 'desk') syncTheme();
         if (loadSyncCfg().key && Date.now() - syncLastPullAt > SYNC_PULL_COOLDOWN) {
           syncNow({ silent: true, pullOnly: !syncMeta.dirty });
         }

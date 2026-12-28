@@ -469,14 +469,30 @@ def main():
         })
         shards[deck_id] = words
 
-    # 全局唯一 i
-    idx = 0
+    # 稳定词条身份（v3）：按规范化小写词面读取/追加 data/en/item_registry.json
+    # 避免跨词库或重排导致进度错位（详见 scripts/build_multilingual_decks.py）
+    en_reg_path = 'data/en/item_registry.json'
+    if os.path.exists(en_reg_path):
+        en_reg = json.load(open(en_reg_path, encoding='utf-8'))
+    else:
+        en_reg = {'schemaVersion': 1, 'registryVersion': 1, 'lang': 'en', 'nextId': 0, 'items': {}}
     all_words = []
     for d in decks:
         for x in shards.get(d['id'], []):
-            x['i'] = idx
-            idx += 1
+            key = x['w'].strip().lower()
+            if key not in en_reg['items']:
+                en_reg['items'][key] = en_reg['nextId']
+                en_reg['nextId'] += 1
+            item_id = en_reg['items'][key]
+            x['id'] = item_id
+            x['i'] = item_id
             all_words.append(x)
+        d['lang'] = 'en'
+        d['dataVersion'] = 3
+        d['registryVersion'] = en_reg['registryVersion']
+        d['public'] = True
+    os.makedirs('data/en', exist_ok=True)
+    json.dump(en_reg, open(en_reg_path, 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
 
     deck_json = json.dumps(decks, ensure_ascii=False, separators=(',', ':'))
 
@@ -485,10 +501,16 @@ def main():
         sub = shards.get(d['id'])
         if not sub:
             continue
+        payload = json.dumps({
+            'id': d['id'], 'lang': 'en', 'dataVersion': 3,
+            'registryVersion': en_reg['registryVersion'], 'words': sub
+        }, ensure_ascii=False, separators=(',', ':'))
         with open(f'www/decks/{d["id"]}.js', 'w', encoding='utf-8') as f:
-            f.write('window.KV_DECK_WORDS=')
-            f.write(json.dumps(sub, ensure_ascii=False, separators=(',', ':')))
-            f.write(';\n')
+            f.write('(window.__VP_REGISTER_DECK__||function(id,p){window.KV_DECK_SHARDS=window.KV_DECK_SHARDS||{};window.KV_DECK_SHARDS[id]=p;})("')
+            f.write(d['id'])
+            f.write('",')
+            f.write(payload)
+            f.write(');\n')
 
     default_id = decks[0]['id']
     with open('www/data.js', 'w', encoding='utf-8') as f:
@@ -496,7 +518,8 @@ def main():
         f.write(deck_json)
         f.write(';\nwindow.KV_WORDS=')
         f.write(json.dumps(shards[default_id], ensure_ascii=False, separators=(',', ':')))
-        f.write(';\n')
+        f.write(';\nwindow.KV_DECK_SHARDS=window.KV_DECK_SHARDS||{};\n')
+        f.write(f'window.KV_DECK_SHARDS["{default_id}"]={{"id":"{default_id}","lang":"en","dataVersion":3,"registryVersion":{en_reg["registryVersion"]},"words":window.KV_WORDS}};\n')
 
     # 统计
     print('=== 词库 ===')

@@ -1,7 +1,7 @@
 const fs=require('fs');
 global.window={};
 eval(fs.readFileSync('www/decks/kaoyan.js','utf8'));
-const W=window.KV_DECK_WORDS;
+const W=(window.KV_DECK_SHARDS&&window.KV_DECK_SHARDS.kaoyan&&window.KV_DECK_SHARDS.kaoyan.words)||window.KV_DECK_WORDS;
 const by={}; W.forEach(x=>by[x.w]=x);
 const t=[];
 function c(w){ const x=by[w]; return x&&x.et?x.et:null; }

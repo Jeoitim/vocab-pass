@@ -29,7 +29,7 @@ w.eval(appSrc);
 
   // ---- 基础 ----
   assert((w.KV_WORDS || []).length > 12000, '词库加载 ' + w.KV_WORDS.length + ' 词');
-  assert((w.KV_DECKS || []).length >= 2, '词库列表 ' + w.KV_DECKS.length + ' 个');
+  assert((w.KV_DECKS || []).filter(d => d.lang === 'en').length >= 2, '英语词库列表 ' + w.KV_DECKS.filter(d => d.lang === 'en').length + ' 个');
   assert($('#deck-name').textContent === '考研英语', '顶栏显示当前词库');
   assert($('#home-done').textContent === '0', '初始进度 0');
 
@@ -64,11 +64,12 @@ w.eval(appSrc);
   const sheet = w.document.getElementById('deck-sheet');
   assert(sheet && sheet.classList.contains('show'), '词库选择弹层打开');
   const items = w.document.querySelectorAll('#deck-sheet .deck-item');
-  assert(items.length === w.KV_DECKS.length, '列出全部 ' + items.length + ' 个词库');
+  const pubDecks = w.KV_DECKS.filter(d => d.public !== false);
+  assert(items.length === pubDecks.length, '列出全部 ' + items.length + ' 个公开词库');
   const ready = [...items].filter(e => !e.classList.contains('off'));
-  assert(ready.length === w.KV_DECKS.filter(d => d.ready).length,
-    '可选择词库数 = 已就绪数（' + ready.length + ' 个）');
-  for (const d of w.KV_DECKS) {
+  assert(ready.length === pubDecks.filter(d => d.ready).length,
+    '可选择词库数 = 已就绪公开词库数（' + ready.length + ' 个）');
+  for (const d of pubDecks) {
     assert(!!d.count, '词库 ' + d.name + ' 有词数 ' + d.count);
   }
 
@@ -100,8 +101,8 @@ w.eval(appSrc);
 
   // ---- 持久化 ----
   await tick(150);
-  const ls = JSON.parse(w.localStorage.getItem('kv.state.v2'));
-  assert(Object.keys(ls.marks).length === 3, 'localStorage 保存 3 条标记');
+  const ls = JSON.parse(w.localStorage.getItem('kv.state.v3.en'));
+  assert(Object.keys(ls.marks).length === 3, 'kv.state.v3.en 保存 3 条标记');
   assert(ls.settings.deck === 'kaoyan', '设置里记录了当前词库');
 
   // ---- 词表 / 导出 ----
@@ -122,7 +123,7 @@ w.eval(appSrc);
 
   assert(errs.length === 0, '无 JS 运行时错误' + (errs.length ? '：' + errs[0] : ''));
 
-  console.log('\n词库：' + w.KV_DECKS.filter(d => d.ready).map(d => d.name + ' ' + d.count + '词').join('，'));
+  console.log('\n词库：' + w.KV_DECKS.filter(d => d.public !== false && d.ready).map(d => d.name + ' ' + d.count + '词').join('，'));
   console.log('含生义词：' + w.KV_WORDS.filter(x => x.y).length);
   console.log(fails ? `\n${fails} 项失败` : '\n全部通过');
   process.exit(fails ? 1 : 0);

@@ -64,7 +64,7 @@ w.fetch = async (url, init = {}) => {
   }
 
   if (url === '/api/dav') {
-    return { ok: true, status: 200, text: async () => JSON.stringify({ v: 2, marks: { 5: 2 }, settings: {}, updated: Date.now() }) };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ v: 3, lang: 'en', marks: { 5: 2 }, settings: {}, updated: Date.now() }) };
   }
 
   return { ok: false, status: 404, json: async () => ({}) };
@@ -115,8 +115,8 @@ w.eval(appSrc);
     assert(effect(name === 'blur' ? 'filter' : 'shade') === (name === 'blur' ? 'blur(6px)' : '35%'), '实时预览 ' + name);
     slider.dispatchEvent(new w.Event('change', { bubbles: true }));
   }
-  const saved = JSON.parse(w.localStorage.getItem('kv.state.v2')).settings;
-  assert(saved.bgBlur === 6 && saved.bgShade === 35, '保存壁纸模糊和遮罩不透明度');
+  const savedDev = JSON.parse(w.localStorage.getItem('kv.device.v3'));
+  assert(savedDev.bgBlur === 6 && savedDev.bgShade === 35, '保存壁纸模糊和遮罩不透明度到设备设置');
   $('#chips-bg .chip[data-bg="bing"]').click();
   assert(effect('filter') === 'blur(6px)' && effect('shade') === '35%', '切换壁纸来源保留显示设置');
 
@@ -170,9 +170,10 @@ w.eval(appSrc);
 
   $('#btn-sync-now').click();
   await tick(150);
-  const lsScope = JSON.parse(w.localStorage.getItem('kv.state.v2'));
+  const lsScope = JSON.parse(w.localStorage.getItem('kv.state.v3.en'));
+  const devScope = JSON.parse(w.localStorage.getItem('kv.device.v3'));
   assert(lsScope.settings.pmode === 'review' && lsScope.settings.kind === 'sense' && lsScope.settings.round === 'weak', '远端同步会更新本机词库与过词范围');
-  assert(lsScope.settings.theme === 'light' && lsScope.settings.bg === 'none' && lsScope.settings.bgShade === 35, '远端同步不会覆盖本机主题与背景设置');
+  assert(devScope.theme === 'light' && devScope.bg === 'none' && devScope.bgShade === 35, '远端同步不会覆盖本机主题与背景设置');
 
   // 模拟另一台设备写入了词 999 = 3，使云端升级到 v3；本机离线标记了下一张词
   const parsed = JSON.parse(rec.payload);
@@ -187,7 +188,7 @@ w.eval(appSrc);
   fetchLog.length = 0;
   $('#btn-sync-now').click();
   await tick(150);
-  const ls = JSON.parse(w.localStorage.getItem('kv.state.v2'));
+  const ls = JSON.parse(w.localStorage.getItem('kv.state.v3.en'));
   assert(ls.marks['999'] === 3, '多端合并保留了远端标记（词 999）');
   assert(Object.keys(ls.marks).length >= 3, '多端合并同时保留了本机离线标记');
   assert(cloudDB.get(uid).ver === 4, '合并后成功推送至云端 v4');

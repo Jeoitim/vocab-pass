@@ -25,7 +25,7 @@ setTimeout(()=>{
   t(!q('#card-detail').hidden,'翻卡显示释义');
   t(q('#card-detail').innerHTML.includes('大纲释义')||q('#card-detail').innerHTML.includes('释义'),'释义区块渲染');
   q('#markbar .mark.unknown').click();
-  t(dom.window.localStorage.getItem('kv.state.v2').includes('"marks"'),'localStorage 已写入');
+  t(dom.window.localStorage.getItem('kv.state.v3.en').includes('"marks"'),'kv.state.v3.en 已写入');
   console.log(bad?`\n${bad} 项失败`:'\n单文件版全部通过');
   process.exit(bad?1:0);
 },800);

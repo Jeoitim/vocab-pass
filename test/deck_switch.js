@@ -82,20 +82,27 @@ w.eval(fs.readFileSync('www/app.js','utf8'));
   $('#card').click();
   $('#markbar .mark.known').click();
   await new Promise(r=>setTimeout(r,100));
-  const ls=JSON.parse(w.localStorage.getItem('kv.state.v2'));
+  const ls=JSON.parse(w.localStorage.getItem('kv.state.v3.en'));
   const marked=Object.keys(ls.marks).length;
-  t(marked===1,'标记已保存');
+  t(marked===1,'标记已保存到 kv.state.v3.en');
   t(ls.settings.deck==='cet4','记住了当前词库');
 
-  // 切回考研，标记应保留
+  // 额外验证 P1 稳定 itemId 跨词库继承 & 无位置冲突
+  const abandonId=w.__VP_TEST__.findWords('abandon')[0];
+  const dueIdInKaoyan=0; // due 在 kaoyan 为 id=0
+  t(abandonId===988,'cet4 中 abandon 拥有稳定 itemId=988（而非位置下标 1）');
+  w.__VP_TEST__.setMarkFor('en', abandonId, 1);
+
+  // 切回考研，标记应保留且 abandon 跨词库继承、due(id=0) 未被污染
   $('#deck-pill').click();
   await new Promise(r=>setTimeout(r,50));
   const k=[...w.document.querySelectorAll('#deck-sheet .deck-item')].find(e=>e.dataset.id==='kaoyan');
   k.dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
   await new Promise(r=>setTimeout(r,500));
   t($('#deck-name').textContent==='考研英语','切回考研');
-  const ls2=JSON.parse(w.localStorage.getItem('kv.state.v2'));
-  t(Object.keys(ls2.marks).length===1,'切换后标记仍保留');
+  const ls2=JSON.parse(w.localStorage.getItem('kv.state.v3.en'));
+  t(ls2.marks[abandonId]===1,'切换回考研后同词 abandon 进度跨词库继承');
+  t(w.__VP_TEST__.getWordById(dueIdInKaoyan).w==='due' && !ls2.marks[dueIdInKaoyan],'位置 0 的 due 未被误标（解决 v2 下标冲突）');
 
   console.log(fails?`\n${fails} 项失败`:'\n全部通过');
   process.exit(fails?1:0);

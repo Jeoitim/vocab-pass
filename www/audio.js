@@ -16,7 +16,7 @@
   let activeAudio = null;
   let playGen = 0;
 
-  function loadVoices() {
+  function readVoicesRaw() {
     try {
       voices = root.speechSynthesis && typeof root.speechSynthesis.getVoices === 'function'
         ? (root.speechSynthesis.getVoices() || [])
@@ -24,7 +24,13 @@
     } catch (e) {
       voices = [];
     }
-    for (const cb of listeners) {
+    return voices;
+  }
+
+  function loadVoices() {
+    readVoicesRaw();
+    const snapshot = listeners.slice();
+    for (const cb of snapshot) {
       try { cb(voices.slice()); } catch (e) { }
     }
     return voices;
@@ -57,7 +63,7 @@
   }
 
   function getVoices(lang) {
-    loadVoices();
+    readVoicesRaw();
     const list = voices.filter(v => matchesLang(v, lang));
     return list.sort((a, b) => {
       const aLocal = a.localService === true ? 0 : 1;
@@ -72,7 +78,7 @@
     const allowOnline = !!opts.allowOnlineVoice;
     const online = !(root.navigator && root.navigator.onLine === false);
     const matched = getVoices(lang);
-    if (!matched.length) return { voice: null, source: 'unavailable' };
+    if (!matched.length) return { voice: null, source: 'unavailable', emptyVoiceList: voices.length === 0 };
 
     const preferredName = (opts.voiceName || '').trim();
     if (preferredName) {
@@ -95,7 +101,9 @@
 
     const remotes = matched.filter(v => v.localService === false);
     if (remotes.length && allowOnline && online) {
-      return { voice: remotes[0], source: 'online' };
+      const qualityRe = /nanami|keita|google\s*日本語|google\s*japanese|natural|neural|kyoko|o-ren/i;
+      const best = remotes.find(v => qualityRe.test(String(v.name || '')));
+      return { voice: best || remotes[0], source: 'online' };
     }
 
     return {
@@ -104,6 +112,13 @@
       hasRemoteOnly: remotes.length > 0,
       offline: !online
     };
+  }
+
+  function getVoiceSummary(lang) {
+    const matched = getVoices(lang);
+    const local = matched.filter(v => v.localService !== false).length;
+    const online = matched.filter(v => v.localService === false).length;
+    return { total: matched.length, local, online };
   }
 
   function registerAudioManifest(lang, map) {
@@ -165,24 +180,44 @@
       const AudioCtor = root.Audio;
       if (typeof AudioCtor !== 'function') return false;
       const a = new AudioCtor(url);
+      if (/\.(?:oga|ogg)(?:[?#]|$)/i.test(String(url || '')) &&
+          typeof a.canPlayType === 'function' && a.canPlayType('audio/ogg') === '') {
+        return false;
+      }
       activeAudio = a;
+      let settled = false;
+      let loadTimer = null;
+      const clearTimer = () => {
+        if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; }
+      };
+      const failOnce = () => {
+        if (settled) return;
+        settled = true;
+        clearTimer();
+        if (myGen !== playGen) return;
+        if (activeAudio === a) {
+          try { a.pause(); a.src = ''; } catch (e) { }
+          activeAudio = null;
+        }
+        if (onError) onError();
+      };
+      a.oncanplay = clearTimer;
+      a.onplaying = clearTimer;
       a.onended = () => {
+        if (settled) return;
+        settled = true;
+        clearTimer();
         if (myGen !== playGen) return;
         if (activeAudio === a) activeAudio = null;
         if (onEnd) onEnd();
       };
-      a.onerror = () => {
-        if (myGen !== playGen) return;
-        if (activeAudio === a) activeAudio = null;
-        if (onError) onError();
-      };
+      a.onerror = failOnce;
+      if (/^https?:/i.test(String(url || ''))) {
+        loadTimer = setTimeout(failOnce, 2500);
+      }
       const p = a.play();
       if (p && typeof p.catch === 'function') {
-        p.catch(() => {
-          if (myGen !== playGen) return;
-          if (activeAudio === a) activeAudio = null;
-          if (onError) onError();
-        });
+        p.catch(failOnce);
       }
       return true;
     } catch (e) {
@@ -191,6 +226,7 @@
   }
 
   function speakViaTTS(text, lang, opts, myGen) {
+    opts = opts || {};
     if (!root.speechSynthesis || typeof root.SpeechSynthesisUtterance !== 'function') {
       return {
         ok: false,
@@ -201,10 +237,29 @@
     }
     const sel = selectVoice(lang, opts);
     if (!sel.voice) {
+      if (sel.emptyVoiceList && !opts._retried) {
+        let done = false;
+        let timer = null;
+        const retry = () => {
+          if (done) return;
+          done = true;
+          if (timer) { clearTimeout(timer); timer = null; }
+          const idx = listeners.indexOf(onVc);
+          if (idx >= 0) listeners.splice(idx, 1);
+          if (myGen !== playGen) return;
+          const res = speakViaTTS(text, lang, Object.assign({}, opts, { _retried: true }), myGen);
+          if (typeof opts.onResult === 'function') opts.onResult(res);
+          if (!res.ok && typeof opts.onEnd === 'function') opts.onEnd();
+        };
+        const onVc = () => { if (voices.length > 0) retry(); };
+        onVoicesChanged(onVc);
+        timer = setTimeout(retry, 1200);
+        return { ok: true, source: 'pending', text, label: '正在加载语音…' };
+      }
       let msg;
       if (lang === 'ja') {
         msg = sel.hasRemoteOnly
-          ? (sel.offline ? '当前离线且无本地日语语音，请参考假名读音' : '暂无本地日语语音，可在设置中允许在线日语语音')
+          ? (sel.offline ? '当前离线且无本地日语语音，请参考假名读音' : '暂无本地日语语音，可在设置中开启在线日语语音')
           : '未检测到日语语音，请参考假名读音';
       } else {
         msg = '未检测到可用英语语音';
@@ -257,7 +312,11 @@
         manifestHit.url,
         myGen,
         opts.onEnd,
-        () => speakViaTTS(text, L, opts, myGen)
+        () => {
+          const fb = speakViaTTS(text, L, opts, myGen);
+          if (typeof opts.onResult === 'function') opts.onResult(fb);
+          if (!fb.ok && typeof opts.onEnd === 'function') opts.onEnd();
+        }
       );
       if (started) {
         const label = manifestHit.kind === 'human' ? '真人录音' : '预生成音频';
@@ -289,7 +348,11 @@
         manifestHit.url,
         myGen,
         opts.onEnd,
-        () => speakViaTTS(text, L, opts, myGen)
+        () => {
+          const fb = speakViaTTS(text, L, opts, myGen);
+          if (typeof opts.onResult === 'function') opts.onResult(fb);
+          if (!fb.ok && typeof opts.onEnd === 'function') opts.onEnd();
+        }
       );
       if (started) {
         const label = manifestHit.kind === 'human' ? '例句录音' : '预生成例句音';
@@ -308,6 +371,7 @@
     refreshVoices: loadVoices,
     onVoicesChanged,
     getVoices,
+    getVoiceSummary,
     selectVoice,
     registerAudioManifest,
     hasManifest,

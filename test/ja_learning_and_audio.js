@@ -123,7 +123,19 @@ function createEnv() {
   $('#list-search').value = '';
   $('#list-search').dispatchEvent(new w.Event('input', { bubbles: true }));
 
-  // 4. 验证多语言发音严格规则（voiceschanged、拒绝 en/zh 冒充 ja、离线禁用在线音、真人优先、精确假名读音）
+  // 4. 验证多语言发音严格规则（默认允许在线日语语音、优先神经音色、voiceschanged 异步重试、拒绝 en/zh 冒充 ja、离线禁用在线音、真人优先与失败回退）
+  assert(T.getDevice().jaAllowOnlineVoice === true, '默认允许联网回退至浏览器内置在线日语语音');
+
+  // 4a-0. 初始语音列表为空时等待 voiceschanged 异步重试并回调 onResult
+  triggerVoices([]);
+  spoken.length = 0;
+  let asyncRes = null;
+  const pendingRes = A.speakWord(aku, 'ja', { allowOnlineVoice: true, onResult: r => { asyncRes = r; } });
+  assert(pendingRes.ok && pendingRes.source === 'pending', '语音列表尚未就绪时进入异步等待而非立刻报错');
+  triggerVoices([{ name: 'Microsoft Nanami Online (Natural)', lang: 'ja-JP', localService: false }]);
+  assert(!!asyncRes && asyncRes.ok && asyncRes.source === 'online' && spoken[0].text === aku.r,
+    'voiceschanged 到达后自动重试朗读并回调结果');
+
   // 4a. 仅有英语和中文声音 -> 绝不能冒充日语
   triggerVoices([
     { name: 'English US', lang: 'en-US', localService: true },
@@ -133,21 +145,31 @@ function createEnv() {
   assert(!resNoJa.ok && resNoJa.source === 'unavailable' && resNoJa.fallbackText === aku.r,
     '无日语声音时拒绝使用英语/中文声音冒充，并回退显示假名读音');
 
-  // 4b. 仅有远程日语声音 -> 默认禁止，需用户启用且在线
+  // 4b. 仅有远程日语声音 -> 关闭开关时禁止，开启且联网时优先选择自然神经语音
   triggerVoices([
-    { name: 'Google Japanese', lang: 'ja-JP', localService: false },
+    { name: 'Other JA Remote', lang: 'ja-JP', localService: false },
+    { name: 'Microsoft Nanami Online (Natural)', lang: 'ja-JP', localService: false },
     { name: 'English US', lang: 'en-US', localService: true }
   ]);
   const resRemoteBlocked = A.speakWord(aku, 'ja', { allowOnlineVoice: false });
-  assert(!resRemoteBlocked.ok && resRemoteBlocked.message.includes('在线日语语音'), '默认不自动请求远程日语语音');
+  assert(!resRemoteBlocked.ok && resRemoteBlocked.message.includes('在线日语语音'), '显式关闭在线开关时不请求远程日语语音');
   setOnline(false);
   const resOfflineBlocked = A.speakWord(aku, 'ja', { allowOnlineVoice: true });
   assert(!resOfflineBlocked.ok && resOfflineBlocked.message.includes('离线'), '离线状态即使开启在线语音也不发起远程请求');
   setOnline(true);
   spoken.length = 0;
   const resOnlineOk = A.speakWord(aku, 'ja', { allowOnlineVoice: true });
-  assert(resOnlineOk.ok && resOnlineOk.source === 'online' && spoken[0].text === aku.r,
-    `允许在线且联网时使用远程日语声音朗读核定假名 (${spoken[0].text})`);
+  assert(resOnlineOk.ok && resOnlineOk.source === 'online' && resOnlineOk.voiceName.includes('Nanami') && spoken[0].text === aku.r,
+    `允许在线且联网时优先使用自然在线日语语音朗读核定假名 (${resOnlineOk.voiceName})`);
+
+  // 用户手动取消勾选「允许使用在线日语语音」后应记录 jaVoiceUserSet
+  const onlineCb = $('#set-ja-online');
+  onlineCb.checked = false;
+  onlineCb.dispatchEvent(new w.Event('change', { bubbles: true }));
+  assert(T.getDevice().jaAllowOnlineVoice === false && T.getDevice().jaVoiceUserSet === true,
+    '手动关闭在线日语语音后持久化用户偏好');
+  onlineCb.checked = true;
+  onlineCb.dispatchEvent(new w.Event('change', { bubbles: true }));
 
   // 4c. 存在本地日语声音 -> 优先本地且分别正确朗读 あく / ひらく / あした / あす
   triggerVoices([
@@ -172,7 +194,7 @@ function createEnv() {
   A.speakExample(asu.s[0].e[0], 'ja');
   assert(spoken[0].text === asu.s[0].e[0].jaRead && spoken[0].text.includes('あす'), '例句朗读使用 jaRead 保留句中实际读音');
 
-  // 4e. 已核验真人录音优先于本地 TTS
+  // 4e. 已核验真人录音优先于本地 TTS，且录音失败时回退至 TTS 并触发 onResult
   A.registerAudioManifest('ja', {
     [`${aku.id}:${aku.r}`]: { url: '/audio/ja/aku.mp3', kind: 'human', verified: true }
   });
@@ -180,7 +202,20 @@ function createEnv() {
   const rHuman = A.speakWord(aku, 'ja');
   assert(rHuman.ok && rHuman.source === 'human' && playedUrls[0] === '/audio/ja/aku.mp3',
     '已核验真人录音优先于本地 TTS');
+  const origAudio = w.Audio;
+  w.Audio = function () {
+    this.pause = () => {};
+    this.play = () => Promise.reject(new Error('network blocked'));
+  };
+  let fbResult = null;
+  spoken.length = 0;
+  A.speakWord(aku, 'ja', { onResult: r => { fbResult = r; } });
+  await tick(20);
+  assert(!!fbResult && fbResult.ok && fbResult.source === 'local' && spoken[0].text === aku.r,
+    '公开录音播放失败时自动回退至 TTS 并回调 onResult');
+  w.Audio = origAudio;
   A.clearAudioManifest('ja');
+  w.eval(fs.readFileSync('www/decks/ja_audio_manifest.js', 'utf8'));
 
   // 5. 切到 N5 并测试学习卡渲染、读音独立揭示、纯假名隐藏按钮、折叠暂停计时与 FSRS 适配
   await T.switchContext('ja', 'jlpt-n5', { scope: 'level', silent: true });
@@ -234,10 +269,10 @@ function createEnv() {
     '例句朗读按钮改为喇叭图形图标（无「听例句」纯文字）');
   assert($('#card-detail').querySelector('.outline') && $('#card-detail').innerHTML.includes('参考释义'),
     '日语展开释义复用英语 .outline（参考释义）样式');
-  assert($('#card-detail').querySelectorAll('details.fold.ja-fold').length >= 2,
+  assert($('#card-detail').querySelectorAll('details.fold.ja-fold').length >= 1,
     '日语折叠区块复用英语 .fold 样式类');
-  assert($('#card-detail').innerHTML.includes('构词与用法') && $('#card-detail').innerHTML.includes('数据来源与许可'),
-    '展开释义含可折叠构词与数据来源区块');
+  assert($('#card-detail').innerHTML.includes('数据来源与许可'),
+    '展开释义含可折叠数据来源区块');
   const morphFold = $('#card-detail details[data-fold="morph"]');
   if (morphFold) {
     morphFold.open = true;

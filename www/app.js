@@ -142,7 +142,7 @@
     phon: true, autoSpeak: false, hideEx: false,
     font: 22, theme: 'auto', bg: 'desk', deskTod: 'auto',
     bgBlur: 0, bgShade: 30,
-    jaReadingMode: 'auto', jaVoiceName: '', jaAllowOnlineVoice: false, jaSpeakExample: false,
+    jaReadingMode: 'auto', jaVoiceName: '', jaAllowOnlineVoice: true, jaVoiceUserSet: false, jaSpeakExample: false,
     updated: 0
   };
   const LANG_SETTINGS_DEF = lang => ({
@@ -170,7 +170,7 @@
       updated: 0
     };
   }
-  const DEVICE_KEYS = ['phon', 'autoSpeak', 'hideEx', 'font', 'theme', 'bg', 'deskTod', 'bgBlur', 'bgShade', 'jaReadingMode', 'jaVoiceName', 'jaAllowOnlineVoice', 'jaSpeakExample'];
+  const DEVICE_KEYS = ['phon', 'autoSpeak', 'hideEx', 'font', 'theme', 'bg', 'deskTod', 'bgBlur', 'bgShade', 'jaReadingMode', 'jaVoiceName', 'jaAllowOnlineVoice', 'jaVoiceUserSet', 'jaSpeakExample'];
   const LANG_SETTING_KEYS = ['deck', 'scope', 'pmode', 'painlessDeriv', 'kind', 'round', 'limit', 'order', 'skipKnown'];
 
   let storageStatus = { ls: false, idb: false, savedAt: 0, bytes: 0, err: '' };
@@ -278,8 +278,14 @@
     try {
       const raw = localStorage.getItem(DEVICE_LS_KEY);
       if (raw) {
-        const parsed = normalizeDevice(JSON.parse(raw));
-        if (parsed) return parsed;
+        const rawObj = JSON.parse(raw);
+        const parsed = normalizeDevice(rawObj);
+        if (parsed) {
+          if (rawObj && rawObj.jaVoiceUserSet !== true && rawObj.jaAllowOnlineVoice === false) {
+            parsed.jaAllowOnlineVoice = true;
+          }
+          return parsed;
+        }
       }
     } catch (e) { }
     return cloneObj(DEVICE_DEF);
@@ -2282,17 +2288,31 @@
   /* ---------------- 发音（委托 VocabAudio 多语言模块，支持核验录音与严格语言回退） ---------------- */
   function populateJaVoices() {
     const selEl = $('#set-ja-voice');
-    if (!selEl) return;
+    const stEl = $('#ja-voice-status');
     const list = window.VocabAudio ? window.VocabAudio.getVoices('ja') : [];
-    const cur = D.jaVoiceName || '';
-    const opts = ['<option value="">自动选择本地日语声音</option>'];
-    for (const v of list) {
-      const tag = v.localService === false ? '（在线）' : '（本地）';
-      const selected = v.name === cur ? ' selected' : '';
-      opts.push(`<option value="${esc(v.name)}"${selected}>${esc(v.name)} ${tag}</option>`);
+    if (selEl) {
+      const cur = D.jaVoiceName || '';
+      const opts = ['<option value="">自动选择日语声音（本地优先，联网自动回退在线）</option>'];
+      for (const v of list) {
+        const tag = v.localService === false ? '（在线）' : '（本地）';
+        const selected = v.name === cur ? ' selected' : '';
+        opts.push(`<option value="${esc(v.name)}"${selected}>${esc(v.name)} ${tag}</option>`);
+      }
+      selEl.innerHTML = opts.join('');
+      selEl.value = list.some(v => v.name === cur) ? cur : '';
     }
-    selEl.innerHTML = opts.join('');
-    selEl.value = list.some(v => v.name === cur) ? cur : '';
+    if (stEl) {
+      const sum = window.VocabAudio && typeof window.VocabAudio.getVoiceSummary === 'function'
+        ? window.VocabAudio.getVoiceSummary('ja')
+        : { total: list.length, local: list.filter(v => v.localService !== false).length, online: list.filter(v => v.localService === false).length };
+      if (sum.local > 0) {
+        stEl.textContent = `已检测到 ${sum.total} 个日语语音（${sum.local} 个本地，${sum.online} 个在线）`;
+      } else if (sum.online > 0) {
+        stEl.textContent = `已检测到 ${sum.online} 个在线日语语音（联网可用；如当前关闭在线开关可开启）`;
+      } else {
+        stEl.textContent = '当前浏览器未提供日语语音，请使用 Edge / Chrome，或在系统设置中安装日语语音包';
+      }
+    }
   }
   if (window.VocabAudio) {
     window.VocabAudio.onVoicesChanged(populateJaVoices);
@@ -2320,7 +2340,11 @@
       const res = window.VocabAudio.speakExample(exObj, activeLang, {
         voiceName: D.jaVoiceName,
         allowOnlineVoice: !!D.jaAllowOnlineVoice,
-        onEnd
+        onEnd,
+        onResult: fb => {
+          setAudioNote(fb);
+          if (!fb.ok) { resumeCardTimer(); if (fb.message) toast(fb.message); }
+        }
       });
       setAudioNote(res);
       if (!res.ok) { resumeCardTimer(); if (res.message) toast(res.message); }
@@ -2345,7 +2369,11 @@
       const res = window.VocabAudio.speakWord(x, activeLang, {
         voiceName: D.jaVoiceName,
         allowOnlineVoice: !!D.jaAllowOnlineVoice,
-        onEnd
+        onEnd,
+        onResult: fb => {
+          setAudioNote(fb);
+          if (!fb.ok) { resumeCardTimer(); if (fb.message) toast(fb.message); }
+        }
       });
       setAudioNote(res);
       if (!res.ok) { resumeCardTimer(); if (res.message) toast(res.message); }
@@ -2990,7 +3018,25 @@
   if ($('#set-ja-online')) {
     $('#set-ja-online').addEventListener('change', e => {
       D.jaAllowOnlineVoice = e.target.checked;
+      D.jaVoiceUserSet = true;
       saveDevice(true);
+      populateJaVoices();
+    });
+  }
+  if ($('#btn-ja-voice-test')) {
+    $('#btn-ja-voice-test').addEventListener('click', () => {
+      if (!window.VocabAudio) { toast('这台设备不支持朗读'); return; }
+      const showRes = r => {
+        if (!r) return;
+        if (r.ok && r.source !== 'pending') toast(`试听成功：${r.label || '日语语音'}`);
+        else if (!r.ok && r.message) toast(r.message);
+      };
+      const res = window.VocabAudio.speakWord(
+        { w: 'こんにちは', r: 'こんにちは' },
+        'ja',
+        { voiceName: D.jaVoiceName, allowOnlineVoice: !!D.jaAllowOnlineVoice, onResult: showRes }
+      );
+      showRes(res);
     });
   }
   if ($('#set-ja-speak-ex')) {

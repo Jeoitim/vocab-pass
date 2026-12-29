@@ -522,10 +522,14 @@
         <div class="field" style="margin-top:8px">
           <span>日语声音</span>
           <select id="set-ja-voice">
-            <option value="">自动选择本地日语声音</option>
+            <option value="">自动选择日语声音（本地优先，联网自动回退在线）</option>
           </select>
+          <button type="button" class="icon-btn" id="btn-ja-voice-test" aria-label="试听日语发音" title="试听日语发音">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+          </button>
         </div>
-        <label class="switch" style="margin-top:4px"><input type="checkbox" id="set-ja-online"><span>允许使用在线日语语音（需联网）</span></label>
+        <div class="hint" id="ja-voice-status" style="margin:4px 0 4px"></div>
+        <label class="switch" style="margin-top:4px"><input type="checkbox" id="set-ja-online" checked><span>允许使用在线日语语音（需联网）</span></label>
         <label class="switch"><input type="checkbox" id="set-ja-speak-ex"><span>展开释义时自动朗读例句</span></label>
       </div>
       <div class="field" style="margin-top:8px">

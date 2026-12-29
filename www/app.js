@@ -142,6 +142,7 @@
     phon: true, autoSpeak: false, hideEx: false,
     font: 22, theme: 'auto', bg: 'desk', deskTod: 'auto',
     bgBlur: 0, bgShade: 30,
+    enVoiceName: '', enAllowOnlineVoice: true, enSpeakExample: false,
     jaReadingMode: 'auto', jaVoiceName: '', jaAllowOnlineVoice: true, jaVoiceUserSet: false, jaSpeakExample: false,
     updated: 0
   };
@@ -170,7 +171,7 @@
       updated: 0
     };
   }
-  const DEVICE_KEYS = ['phon', 'autoSpeak', 'hideEx', 'font', 'theme', 'bg', 'deskTod', 'bgBlur', 'bgShade', 'jaReadingMode', 'jaVoiceName', 'jaAllowOnlineVoice', 'jaVoiceUserSet', 'jaSpeakExample'];
+  const DEVICE_KEYS = ['phon', 'autoSpeak', 'hideEx', 'font', 'theme', 'bg', 'deskTod', 'bgBlur', 'bgShade', 'enVoiceName', 'enAllowOnlineVoice', 'enSpeakExample', 'jaReadingMode', 'jaVoiceName', 'jaAllowOnlineVoice', 'jaVoiceUserSet', 'jaSpeakExample'];
   const LANG_SETTING_KEYS = ['deck', 'scope', 'pmode', 'painlessDeriv', 'kind', 'round', 'limit', 'order', 'skipKnown'];
 
   let storageStatus = { ls: false, idb: false, savedAt: 0, bytes: 0, err: '' };
@@ -1012,6 +1013,7 @@
     // 设置页明确语言归属
     if ($('#sync-lang-label')) $('#sync-lang-label').textContent = `（${langTxt}）`;
     if ($('#btn-reset')) $('#btn-reset').textContent = `清空${langTxt}进度`;
+    if ($('#en-settings-block')) $('#en-settings-block').hidden = isJa;
     if ($('#ja-settings-block')) $('#ja-settings-block').hidden = !isJa;
   }
 
@@ -1478,6 +1480,19 @@
       const cw = currentWord();
       const ex0 = cw && cw.s && cw.s[0] && cw.s[0].e && cw.s[0].e[0];
       if (ex0) speakExample(ex0);
+    } else if (activeLang === 'en' && D.enSpeakExample) {
+      const cw = currentWord();
+      let exText = '';
+      if (cw) {
+        if (Array.isArray(cw.s)) {
+          for (const sn of cw.s) {
+            if (sn && Array.isArray(sn.e) && sn.e[0] && sn.e[0][0]) { exText = sn.e[0][0]; break; }
+          }
+        }
+        if (!exText && cw.g && cw.g[0]) exText = cw.g[0];
+        if (!exText && Array.isArray(cw.x) && cw.x[0] && cw.x[0][0]) exText = cw.x[0][0];
+      }
+      if (exText) speakExample({ en: exText });
     }
   }
 
@@ -1971,7 +1986,12 @@
     const exBtn = e.target.closest('.btn-ex-speak');
     if (exBtn) {
       e.stopPropagation();
-      speakExample({ jaRead: exBtn.dataset.read, ja: exBtn.dataset.read, tatoebaId: exBtn.dataset.exid });
+      speakExample({
+        en: exBtn.dataset.en || '',
+        jaRead: exBtn.dataset.read || '',
+        ja: exBtn.dataset.read || '',
+        tatoebaId: exBtn.dataset.exid || ''
+      });
       return;
     }
     const pairBtn = e.target.closest('#card-detail .ja-pair-btn');
@@ -2202,8 +2222,7 @@
     // 真题例句
     if (x.x && x.x.length) {
       out.push(`<div class="extra-block"><h4>真题例句</h4>` +
-        x.x.map(e => `<div class="ex"><div class="en">${esc(e[0])}</div><div class="zh">${esc(e[1])}` +
-          (e[2] ? `<span class="src">${esc(e[2])}</span>` : '') + `</div></div>`).join('') + `</div>`);
+        x.x.map(e => enExampleHTML(e)).join('') + `</div>`);
     }
 
     // 词形变化
@@ -2254,6 +2273,17 @@
     ).join('');
   }
 
+  function enExampleHTML(e) {
+    const en = String((e && e[0]) || '');
+    const zh = String((e && e[1]) || '');
+    const src = e && e[2] ? `<span class="src">${esc(e[2])}</span>` : '';
+    if (!en) return '';
+    return `<div class="ex"><div class="ja-ex-row"><div class="ja-ex-text">` +
+      `<div class="en">${esc(en)}</div>` +
+      (zh || src ? `<div class="zh">${esc(zh)}${src}</div>` : '') +
+      `</div><button type="button" class="icon-btn btn-ex-speak" data-en="${esc(en)}" title="朗读例句" aria-label="朗读例句">${SVG_SPEAK}</button></div></div>`;
+  }
+
   function senseHTML(s, kind) {
     const rare = kind === 'rare';
     const neutral = kind === 'other';
@@ -2264,7 +2294,7 @@
     if (rare) h += `<span class="tag-rare">生义</span>`;
     h += `<span class="sense-cn">${esc(s.c)}</span></div>`;
     if (ex.length) {
-      h += ex.map(e => `<div class="ex"><div class="en">${esc(e[0])}</div><div class="zh">${esc(e[1])}</div></div>`).join('');
+      h += ex.map(e => enExampleHTML(e)).join('');
     }
     h += `</div>`;
     return h;
@@ -2272,7 +2302,7 @@
 
   function exBlock(title, list) {
     return `<div class="extra-block"><h4>${title}</h4>` +
-      list.map(e => `<div class="ex"><div class="en">${esc(e[0])}</div><div class="zh">${esc(e[1])}</div></div>`).join('') +
+      list.map(e => enExampleHTML(e)).join('') +
       `</div>`;
   }
 
@@ -2286,6 +2316,43 @@
   });
 
   /* ---------------- 发音（委托 VocabAudio 多语言模块，支持核验录音与严格语言回退） ---------------- */
+  function voiceOptsFor(lang) {
+    return lang === 'ja'
+      ? { voiceName: D.jaVoiceName, allowOnlineVoice: !!D.jaAllowOnlineVoice }
+      : { voiceName: D.enVoiceName, allowOnlineVoice: !!D.enAllowOnlineVoice };
+  }
+
+  function populateEnVoices() {
+    const selEl = $('#set-en-voice');
+    const stEl = $('#en-voice-status');
+    const list = window.VocabAudio ? window.VocabAudio.getVoices('en') : [];
+    if (selEl) {
+      const cur = D.enVoiceName || '';
+      const opts = ['<option value="">自动选择英语声音（联网优先自然音，离线自动回退本地）</option>'];
+      for (const v of list) {
+        const tag = v.localService === false ? '（在线）' : '（本地）';
+        const selected = v.name === cur ? ' selected' : '';
+        opts.push(`<option value="${esc(v.name)}"${selected}>${esc(v.name)} ${tag}</option>`);
+      }
+      selEl.innerHTML = opts.join('');
+      selEl.value = list.some(v => v.name === cur) ? cur : '';
+    }
+    if (stEl) {
+      const sum = window.VocabAudio && typeof window.VocabAudio.getVoiceSummary === 'function'
+        ? window.VocabAudio.getVoiceSummary('en')
+        : { total: list.length, local: list.filter(v => v.localService !== false).length, online: list.filter(v => v.localService === false).length };
+      if (sum.online > 0 && sum.local > 0) {
+        stEl.textContent = `已检测到 ${sum.total} 个英语语音（${sum.online} 个在线，${sum.local} 个本地）`;
+      } else if (sum.online > 0) {
+        stEl.textContent = `已检测到 ${sum.online} 个在线英语语音（联网可用；如当前关闭在线开关可开启）`;
+      } else if (sum.local > 0) {
+        stEl.textContent = `已检测到 ${sum.local} 个本地英语语音`;
+      } else {
+        stEl.textContent = '当前浏览器未提供英语语音，请使用 Edge / Chrome，或在系统设置中安装英语语音包';
+      }
+    }
+  }
+
   function populateJaVoices() {
     const selEl = $('#set-ja-voice');
     const stEl = $('#ja-voice-status');
@@ -2315,18 +2382,18 @@
     }
   }
   if (window.VocabAudio) {
-    window.VocabAudio.onVoicesChanged(populateJaVoices);
+    window.VocabAudio.onVoicesChanged(() => { populateEnVoices(); populateJaVoices(); });
   }
 
   function setAudioNote(res) {
     const el = $('#card-audio-note');
-    if (!el || activeLang !== 'ja') return;
+    if (!el) return;
     if (!res || res.source === 'empty') { el.hidden = true; return; }
     if (res.ok) {
       el.textContent = res.label ? `当前发音：${res.label}` : '';
       el.hidden = !el.textContent;
     } else {
-      el.textContent = res.message || '未检测到日语语音，请参考假名读音';
+      el.textContent = res.message || (activeLang === 'ja' ? '未检测到日语语音，请参考假名读音' : '未检测到可用英语语音');
       el.hidden = false;
     }
   }
@@ -2337,9 +2404,10 @@
     pauseCardTimer();
     const onEnd = () => resumeCardTimer();
     if (window.VocabAudio) {
+      const vOpts = voiceOptsFor(activeLang);
       const res = window.VocabAudio.speakExample(exObj, activeLang, {
-        voiceName: D.jaVoiceName,
-        allowOnlineVoice: !!D.jaAllowOnlineVoice,
+        voiceName: vOpts.voiceName,
+        allowOnlineVoice: vOpts.allowOnlineVoice,
         onEnd,
         onResult: fb => {
           setAudioNote(fb);
@@ -2351,7 +2419,7 @@
       return res;
     }
     resumeCardTimer();
-    const text = exObj.jaRead || exObj.ja || '';
+    const text = activeLang === 'ja' ? (exObj.jaRead || exObj.ja || '') : (exObj.en || '');
     if (!text || !window.speechSynthesis) return null;
     const u = new SpeechSynthesisUtterance(text);
     u.lang = activeLang === 'ja' ? 'ja-JP' : 'en-US';
@@ -2366,9 +2434,10 @@
     pauseCardTimer();
     const onEnd = () => resumeCardTimer();
     if (window.VocabAudio) {
+      const vOpts = voiceOptsFor(activeLang);
       const res = window.VocabAudio.speakWord(x, activeLang, {
-        voiceName: D.jaVoiceName,
-        allowOnlineVoice: !!D.jaAllowOnlineVoice,
+        voiceName: vOpts.voiceName,
+        allowOnlineVoice: vOpts.allowOnlineVoice,
         onEnd,
         onResult: fb => {
           setAudioNote(fb);
@@ -3002,6 +3071,41 @@
     toast('已清空');
   });
 
+  if ($('#set-en-voice')) {
+    $('#set-en-voice').addEventListener('change', e => {
+      D.enVoiceName = e.target.value;
+      saveDevice(true);
+    });
+  }
+  if ($('#set-en-online')) {
+    $('#set-en-online').addEventListener('change', e => {
+      D.enAllowOnlineVoice = e.target.checked;
+      saveDevice(true);
+      populateEnVoices();
+    });
+  }
+  if ($('#btn-en-voice-test')) {
+    $('#btn-en-voice-test').addEventListener('click', () => {
+      if (!window.VocabAudio) { toast('这台设备不支持朗读'); return; }
+      const showRes = r => {
+        if (!r) return;
+        if (r.ok && r.source !== 'pending') toast(`试听成功：${r.label || '英语语音'}`);
+        else if (!r.ok && r.message) toast(r.message);
+      };
+      const res = window.VocabAudio.speakWord(
+        { w: 'Hello, nice to meet you.' },
+        'en',
+        { voiceName: D.enVoiceName, allowOnlineVoice: !!D.enAllowOnlineVoice, onResult: showRes }
+      );
+      showRes(res);
+    });
+  }
+  if ($('#set-en-speak-ex')) {
+    $('#set-en-speak-ex').addEventListener('change', e => {
+      D.enSpeakExample = e.target.checked;
+      saveDevice(true);
+    });
+  }
   if ($('#set-ja-reading')) {
     $('#set-ja-reading').addEventListener('change', e => {
       D.jaReadingMode = e.target.value;
@@ -3054,9 +3158,12 @@
     $('#set-font').value = D.font;
     $('#set-theme').value = D.theme || 'auto';
     if ($('#set-desk-tod')) $('#set-desk-tod').value = D.deskTod || 'auto';
+    if ($('#set-en-online')) $('#set-en-online').checked = !!D.enAllowOnlineVoice;
+    if ($('#set-en-speak-ex')) $('#set-en-speak-ex').checked = !!D.enSpeakExample;
     if ($('#set-ja-reading')) $('#set-ja-reading').value = D.jaReadingMode || 'auto';
     if ($('#set-ja-online')) $('#set-ja-online').checked = !!D.jaAllowOnlineVoice;
     if ($('#set-ja-speak-ex')) $('#set-ja-speak-ex').checked = !!D.jaSpeakExample;
+    populateEnVoices();
     populateJaVoices();
     const bg = D.bg || 'desk';
     $('#bg-effects').hidden = bg === 'none';

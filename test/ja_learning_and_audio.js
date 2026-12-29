@@ -363,8 +363,74 @@ function createEnv() {
     if (closeWm) closeWm.click();
   }
 
+  // 6. 验证英语例句朗读按钮、英语在线自然音色优先、离线/关闭开关回退本地与运行时错误回退
+  await T.switchContext('en', 'kaoyan', { silent: true });
+  triggerVoices([
+    { name: 'Microsoft Zira Desktop', lang: 'en-US', localService: true },
+    { name: 'Microsoft Aria Online (Natural)', lang: 'en-US', localService: false }
+  ]);
+  setOnline(true);
+  // 联网+默认允许在线：英语自动优选自然在线音色
+  spoken.length = 0;
+  const enAutoOnline = A.speakWord({ w: 'hello' }, 'en', { allowOnlineVoice: true });
+  assert(enAutoOnline.ok && enAutoOnline.source === 'online' && enAutoOnline.voiceName.includes('Aria'),
+    `英语联网时优先选择自然在线音色 (${enAutoOnline.voiceName})`);
+
+  // 关闭在线开关或离线时自动回退到本地语音
+  const enOffFallback = A.speakWord({ w: 'hello' }, 'en', { allowOnlineVoice: false });
+  assert(enOffFallback.ok && enOffFallback.source === 'local' && enOffFallback.voiceName.includes('Zira'),
+    '英语关闭在线开关时自动回退本地语音 (Zira)');
+  setOnline(false);
+  const enOfflineFallback = A.speakWord({ w: 'hello' }, 'en', { allowOnlineVoice: true });
+  assert(enOfflineFallback.ok && enOfflineFallback.source === 'local' && enOfflineFallback.voiceName.includes('Zira'),
+    '英语离线时自动回退本地语音 (Zira)');
+
+  // 选中特定在线音色后离线仍自动回退到本地英语语音
+  const enVoiceSel = $('#set-en-voice');
+  enVoiceSel.value = 'Microsoft Aria Online (Natural)';
+  enVoiceSel.dispatchEvent(new w.Event('change', { bubbles: true }));
+  assert(T.getDevice().enVoiceName === 'Microsoft Aria Online (Natural)', '英语声音偏好持久化');
+  const enSelOffline = A.speakWord({ w: 'hello' }, 'en', { voiceName: T.getDevice().enVoiceName, allowOnlineVoice: true });
+  assert(enSelOffline.ok && enSelOffline.source === 'local' && enSelOffline.voiceName.includes('Zira'),
+    '已选在线英语音色在离线时自动回退本地语音');
+  enVoiceSel.value = '';
+  enVoiceSel.dispatchEvent(new w.Event('change', { bubbles: true }));
+  setOnline(true);
+
+  // 运行时 online TTS 触发 onerror 自动回退到本地语音并回调 onResult
+  const origSpeak = w.speechSynthesis.speak;
+  let speakCall = 0;
+  w.speechSynthesis.speak = u => {
+    speakCall++;
+    spoken.push({ text: u.text, lang: u.lang, voice: u.voice ? u.voice.name : null });
+    if (speakCall === 1 && u.onerror) setTimeout(() => u.onerror({ error: 'network' }), 5);
+    else if (u.onend) setTimeout(u.onend, 5);
+  };
+  let rtFallbackRes = null;
+  spoken.length = 0;
+  A.speakWord({ w: 'fallback' }, 'en', { allowOnlineVoice: true, onResult: r => { rtFallbackRes = r; } });
+  await tick(30);
+  w.speechSynthesis.speak = origSpeak;
+  assert(!!rtFallbackRes && rtFallbackRes.ok && rtFallbackRes.source === 'local' && rtFallbackRes.voiceName.includes('Zira'),
+    '在线英语语音运行时报错自动回退到本地语音并回调 onResult');
+
+  // 英语卡片展开后例句旁渲染图形朗读按钮并能朗读英文例句
+  w.document.querySelector('.tab[data-view="home"]').click();
+  $('#btn-start').click();
+  $('#card').click();
+  const enExBtn = $('#card-detail .btn-ex-speak[data-en]');
+  assert(!!enExBtn && !!enExBtn.querySelector('svg') && enExBtn.getAttribute('aria-label') === '朗读例句',
+    '英语卡片例句旁渲染图形朗读按钮');
+  if (enExBtn) {
+    spoken.length = 0;
+    enExBtn.click();
+    assert(spoken.length > 0 && spoken[0].text === enExBtn.dataset.en && spoken[0].lang === 'en-US',
+      '点击英语例句喇叭按钮朗读对应英文例句');
+  }
+  $('#btn-quit').click();
+
   // 确认 Stella 与英语完全隔离
-  assert(Object.keys(T.getState('en').marks).length === 0, '完成日语试学后英语进度仍为空');
+  assert(Object.keys(T.getState('en').marks).length === 0, '完成日语试学与英语发音测试后英语进度仍为空');
   assert(errs.length === 0, '无 JS 运行时错误' + (errs.length ? ': ' + errs[0] : ''));
 
   console.log(fails ? `\nP3 日语学习与发音测试 ${fails} 项失败` : '\nP3 日语学习与发音测试全部通过');

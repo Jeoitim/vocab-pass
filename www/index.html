@@ -510,6 +510,20 @@
       <label class="switch"><input type="checkbox" id="set-auto-speak"><span>翻卡时自动朗读</span></label>
       <label class="switch"><input type="checkbox" id="set-hide-ex"><span>默认折叠例句（点开释义后手动展开）</span></label>
       <label class="switch"><input type="checkbox" id="set-hide-known"><span>「全部重过」时跳过已熟悉的词</span></label>
+      <div class="ja-settings-block" id="en-settings-block">
+        <div class="field" style="margin-top:8px">
+          <span>英语声音</span>
+          <select id="set-en-voice">
+            <option value="">自动选择英语声音（联网优先自然音，离线自动回退本地）</option>
+          </select>
+          <button type="button" class="icon-btn" id="btn-en-voice-test" aria-label="试听英语发音" title="试听英语发音">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+          </button>
+        </div>
+        <div class="hint" id="en-voice-status" style="margin:4px 0 4px"></div>
+        <label class="switch" style="margin-top:4px"><input type="checkbox" id="set-en-online" checked><span>允许使用在线英语语音（需联网）</span></label>
+        <label class="switch"><input type="checkbox" id="set-en-speak-ex"><span>展开释义时自动朗读例句</span></label>
+      </div>
       <div class="ja-settings-block" id="ja-settings-block" hidden>
         <div class="field" style="margin-top:8px">
           <span>假名显示</span>

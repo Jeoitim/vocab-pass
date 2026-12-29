@@ -73,11 +73,15 @@
     });
   }
 
+  const EN_QUALITY_RE = /aria|jenny|guy|sonia|ryan|samantha|google\s*us\s*english|google\s*uk\s*english|natural|neural/i;
+  const JA_QUALITY_RE = /nanami|keita|google\s*日本語|google\s*japanese|natural|neural|kyoko|o-ren/i;
+
   function selectVoice(lang, opts) {
     opts = opts || {};
+    const L = langPrefixOf(lang);
     const allowOnline = !!opts.allowOnlineVoice;
     const online = !(root.navigator && root.navigator.onLine === false);
-    const matched = getVoices(lang);
+    const matched = getVoices(L);
     if (!matched.length) return { voice: null, source: 'unavailable', emptyVoiceList: voices.length === 0 };
 
     const preferredName = (opts.voiceName || '').trim();
@@ -93,15 +97,22 @@
     }
 
     const locals = matched.filter(v => v.localService !== false);
+    const remotes = matched.filter(v => v.localService === false);
+
+    // 英语联网且允许在线时优先选择高质量自然在线音色，否则/离线自动回退本地语音
+    if (L === 'en' && remotes.length && allowOnline && online) {
+      const bestEnRemote = remotes.find(v => EN_QUALITY_RE.test(String(v.name || '')));
+      if (bestEnRemote) return { voice: bestEnRemote, source: 'online' };
+    }
+
     if (locals.length) {
-      const exactTag = (LANG_TAG[lang] || 'en-US').toLowerCase();
+      const exactTag = (LANG_TAG[L] || 'en-US').toLowerCase();
       const exact = locals.find(v => String(v.lang).toLowerCase().replace('_', '-') === exactTag);
       return { voice: exact || locals[0], source: 'local' };
     }
 
-    const remotes = matched.filter(v => v.localService === false);
     if (remotes.length && allowOnline && online) {
-      const qualityRe = /nanami|keita|google\s*日本語|google\s*japanese|natural|neural|kyoko|o-ren/i;
+      const qualityRe = L === 'ja' ? JA_QUALITY_RE : EN_QUALITY_RE;
       const best = remotes.find(v => qualityRe.test(String(v.name || '')));
       return { voice: best || remotes[0], source: 'online' };
     }
@@ -262,7 +273,9 @@
           ? (sel.offline ? '当前离线且无本地日语语音，请参考假名读音' : '暂无本地日语语音，可在设置中开启在线日语语音')
           : '未检测到日语语音，请参考假名读音';
       } else {
-        msg = '未检测到可用英语语音';
+        msg = sel.hasRemoteOnly
+          ? (sel.offline ? '当前离线且无本地英语语音' : '暂无本地英语语音，可在设置中开启在线英语语音')
+          : '未检测到可用英语语音';
       }
       return { ok: false, source: 'unavailable', fallbackText: text, message: msg };
     }
@@ -274,7 +287,20 @@
       u.voice = sel.voice;
       if (opts && opts.onStart) opts.onStart({ source: sel.source, text, voice: sel.voice.name });
       u.onend = () => { if (myGen === playGen && opts && opts.onEnd) opts.onEnd(); };
-      u.onerror = () => { if (myGen === playGen && opts && opts.onEnd) opts.onEnd(); };
+      u.onerror = () => {
+        if (myGen !== playGen) return;
+        if (sel.source === 'online' && !opts._localFallback) {
+          const fb = speakViaTTS(text, lang, Object.assign({}, opts, {
+            allowOnlineVoice: false,
+            voiceName: '',
+            _localFallback: true
+          }), myGen);
+          if (typeof opts.onResult === 'function') opts.onResult(fb);
+          if (!fb.ok && opts && opts.onEnd) opts.onEnd();
+          return;
+        }
+        if (opts && opts.onEnd) opts.onEnd();
+      };
       root.speechSynthesis.speak(u);
       return {
         ok: true,

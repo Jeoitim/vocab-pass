@@ -88,6 +88,12 @@
    - `b16` 全量 FSRS 载荷：英语 20,169 词 **420.2 KiB**、日语 7,808 词 **162.7 KiB**（均 < 512 KiB）。
    - `dist/VocabPass.html`：**24.86 MiB**（含全部 5 个日语分片与 66 条音频清单）；日语分片+音频合计 **7.91 MiB**。
 5. **已知限制与部署注意**：
-   - 线上 Cloudflare D1 生产库未改动，部署前需按 `docs/sync-migration-and-deployment.md` 执行 `migrations/0002_progress_v3.sql`。
+   - 线上 Cloudflare D1 生产库未改动，部署前需按 `docs/sync-migration-and-deployment.md` 执行 `migrations/0001_reset_to_progress_v3.sql`。
    - 真人词音覆盖 61/7,808（0.78%），其余词条依赖设备本地 `ja-JP` TTS（无日语语音时提示并显示假名，绝不使用英语/中文声音冒充）。
    - 尚未执行跨操作系统实机（iOS Safari / Android Chrome / Windows Edge）人耳音质试听。
+
+## 后续精简与统一整理（v3 破坏性清理 / UI 统一 / 脚本归档）
+
+- **`9535bc0` 移除旧版 v2 迁移与兼容层**：单用户破坏性升级，删除 `functions/api/sync.js`、`migrations/0002_progress_v3.sql`、`data/migration/*`、`scripts/freeze_en_legacy_map.py`、`test/migration.js`、`www/decks/en_v2_pos_map.js` 及 `www/app.js` 内全部 v2 迁移/b10 兼容代码；新增 `migrations/0001_reset_to_progress_v3.sql` 重建纯净 `progress_v3`。
+- **`cf5df16` 统一英/日学习卡 UI 与交互逻辑**：移除卡片内重复的 `#btn-ja-speak`（统一复用底部发音栏与 `S` 键），将读音与轻量「看读音」按钮移入词下音标槽位并新增 `R` 快捷键，统一 `#reveal-hint` 文案、`.outline`（`参考释义`）与 `.fold` 折叠区样式。已通过 14/14 自动化测试及桌面 `1440×900` / 手机 `375×812` 真实浏览器对比验收。
+- **脚本目录整理（本提交）**：将根目录散落的 6 个 Python 脚本归入 `scripts/build_single.py` 与 `scripts/en/`（`build_data3.py`、`build_relmap.py`、`fetch_youdao.py`、`sense_judge.py`、`gloss_syn.py`），修复相对路径与包导入，更新 `package.json`（新增 `build` 脚本）、`.gitignore` 及相关文档。

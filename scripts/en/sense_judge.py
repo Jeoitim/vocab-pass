@@ -10,7 +10,8 @@
 生义要求：不在 1-3 之内，且与大纲释义确实不同；为了不误伤，
 判定为生义时还要求该义项带例句（无例句的生义看不出来，不如不标）。
 """
-import re
+import os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gloss_syn as GS
 
 CJK = re.compile(r'[\u4e00-\u9fff]')

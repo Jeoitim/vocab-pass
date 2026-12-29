@@ -3,7 +3,8 @@ import urllib.request, json, os, time, sys, re
 from concurrent.futures import ThreadPoolExecutor
 
 BASE='https://dict.youdao.com/jsonapi?q='
-OUT='data/youdao'
+ROOT=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+OUT=os.path.join(ROOT,'data','youdao')
 os.makedirs(OUT, exist_ok=True)
 
 def fetch(word):

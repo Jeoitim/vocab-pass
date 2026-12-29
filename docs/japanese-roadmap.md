@@ -49,7 +49,7 @@ JLPT N1     高级           未开始
 
 ### 学习项和词库分离
 
-当前 [build_data3.py](../build_data3.py) 给分片分配全局 `x.i`，但 `buildDeckSet`、`markOf`、`recordFsrsReview` 等按分片数组位置读写，`rebuildIndex` 又把词面映射到 `x.i`。例如四级首项的数组位置是 0，生成编号是 12818。切换语言前必须统一身份规则。
+当前 [scripts/en/build_data3.py](../scripts/en/build_data3.py) 给分片分配全局 `x.i`，但 `buildDeckSet`、`markOf`、`recordFsrsReview` 等按分片数组位置读写，`rebuildIndex` 又把词面映射到 `x.i`。例如四级首项的数组位置是 0，生成编号是 12818。切换语言前必须统一身份规则。
 
 1. 词库清单显式包含 `id / lang / level / capabilities / dataVersion / ready`。旧英语词库保留原 ID，日语使用 `jlpt-n5` 等。生成时验证语言和成员，运行时拒绝未知语言及错配分片。
 2. 每种语言维护只追加、永不回收的数字 `itemId` 注册表，持久键为 `(lang, itemId)`。数组位置仅用于渲染。词库是一组成员和学习顺序，更新、排序、换级不改变学习项。退役条目保留映射，拆分或合并时显式迁移。
@@ -130,7 +130,7 @@ JLPT N1     高级           未开始
 - 7,808 条候选中有 7,797 条带 JMdict ID，7,275 条带例句。按其中至少一个例句 ID 命中 [Tatoeba 日中直连表](https://downloads.tatoeba.org/exports/per_language/jpn/)（2026-12-26 版）计算，只有 695 条可直接关联中文。该数字仅针对已选句。按义项补选、自译或自编并审校，拒绝「明日（あす）」配「あした」等错读例句。
 - 中文编校参考[小学馆《日中辞典》](https://www.shogakukan.co.jp/books/09515653)、国研[基本动词手册](https://www2.ninjal.ac.jp/verbhandbook/about.html)与[复合动词词典](https://www2.ninjal.ac.jp/vvlexicon/about.html)。未落实转载权的资料用于查核与跳转。构词、词缀、自他、活用、中日同形辨析按需呈现，区分助记和历史语源。
 - 记录每个义项、原句、译文、音频的来源和审校状态。遵循 [OpenJLPT 来源清单](https://github.com/evanclan/OpenJLPT/blob/cc55e75f14e911fa2ad6eb4d6fdfdf93e8779c40/NOTICE.md)、[EDRDG 许可](https://www.edrdg.org/edrdg/licence.html)与 [Tatoeba 署名规则](https://en.wiki.tatoeba.org/articles/show/using-the-tatoeba-corpus)。开放改编数据按要求署名、注明修改并同许可共享，网页、离线版和导出保留来源入口。
-- [build_single.py](../build_single.py) 目前单文件内联默认数据，站点另复制各分片。站点按需加载；离线版提供构建时选包并内联所选分片及清单，未打包的词库明确标注“未包含”。录音可选打包，缺失时用本地语音。断网实测切换、重开、搜索、导出和备份。
+- [scripts/build_single.py](../scripts/build_single.py) 目前单文件内联默认数据，站点另复制各分片。站点按需加载；离线版提供构建时选包并内联所选分片及清单，未打包的词库明确标注“未包含”。录音可选打包，缺失时用本地语音。断网实测切换、重开、搜索、导出和备份。
 
 ## 6. 按依赖实施
 

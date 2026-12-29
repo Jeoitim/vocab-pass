@@ -12,7 +12,7 @@ VocabPass 现仅保留干净的 **v3 分语言隔离同步架构**（`/api/sync-
 2. **部署 Cloudflare Pages（包含 `functions/api/sync-v3/[lang].js`、`functions/api/dav.js`、`functions/api/bing.js`）**：
    - D1 绑定变量名：`DB` -> `vocab-pass-db`
    - 可选环境变量：`SYNC_ORIGIN`
-   - **重要**：当前项目已将 `destination_dir` 设为 `www`，确保仓库根目录与 `www/` 保持构建产物一致（或将 Cloudflare Pages `destination_dir` 改为 `dist/site` 并在构建命令执行 `python3 build_single.py`）。
+   - **重要**：当前项目已将 `destination_dir` 设为 `www`，确保仓库根目录与 `www/` 保持构建产物一致（或将 Cloudflare Pages `destination_dir` 改为 `dist/site` 并在构建命令执行 `python3 scripts/build_single.py`）。
 3. **验证端点**：
    - `OPTIONS /api/sync-v3/en` 与 `OPTIONS /api/sync-v3/ja` 返回 `204`
    - `GET /api/sync-v3/fr` 返回 `400`

@@ -14,6 +14,8 @@
 import json, os, re, csv, html, sys
 from collections import OrderedDict
 
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.chdir(ROOT)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sense_judge as SJ
 

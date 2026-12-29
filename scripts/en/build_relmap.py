@@ -3,8 +3,9 @@
 六个词库共用一份，避免重复读 2 万个词典 JSON。"""
 import json, os, re, csv
 
-YD = 'data/youdao'
-OUT = 'data/rel_map.json'
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+YD = os.path.join(ROOT, 'data', 'youdao')
+OUT = os.path.join(ROOT, 'data', 'rel_map.json')
 csv.field_size_limit(10**7)
 
 
@@ -40,6 +41,7 @@ def related_of(w):
 
 
 def main():
+    os.chdir(ROOT)
     # 所有词库的大纲词并集
     eco = {}
     with open('data/raw/ecdict.csv', encoding='utf-8') as f:

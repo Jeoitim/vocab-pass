@@ -47,8 +47,8 @@ python -m scripts.jp_pipeline.build_decks --levels all
 python -m scripts.jp_pipeline.generate_full_audit
 
 # 构建部署静态目录 (dist/site) 与离线单文件版 (dist/VocabPass.html)
-python build_single.py
+python scripts/build_single.py
 
 # 仅打包英语的轻量离线版
-python build_single.py --include-decks
+python scripts/build_single.py --include-decks
 ```

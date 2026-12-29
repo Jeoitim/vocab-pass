@@ -82,13 +82,13 @@ VocabPass 受到「**无痛单词**」产品理念的深刻启发：传统背单
 
 ### 义项归类逻辑
 
-见 `sense_judge.py`。每个义项分成三类：
+见 `scripts/en/sense_judge.py`。每个义项分成三类：
 
 - **大纲义**（`g:0`）：匹配大纲释义（含同义扩展）、或带考研/四级/六级/高中标签、或与大纲释义同词性且共享长公共子串。
 - **熟词生义**（`g:1`）：都不命中，但该义项带双语例句 —— 有例句才值得提示。
 - **中性义**（`g:2`）：不命中且没例句，展示但不标生义。
 
-例：`rare` 大纲是「稀有的,难得的,珍奇的;稀薄的,稀疏的」，有道分词得到「少见的 / 稀罕的 / 稀薄的」三个都归大纲义，只有「半熟的」「极好的」这类才是生义。`gloss_syn.py` 负责拉平中文近义表达，避免熟义误标生义。
+例：`rare` 大纲是「稀有的,难得的,珍奇的;稀薄的,稀疏的」，有道分词得到「少见的 / 稀罕的 / 稀薄的」三个都归大纲义，只有「半熟的」「极好的」这类才是生义。`scripts/en/gloss_syn.py` 负责拉平中文近义表达，避免熟义误标生义。
 
 ### 词库范围
 
@@ -120,11 +120,12 @@ docs/
 dist/
   VocabPass.html     单文件版（离线双击即用）
   site/              可直接部署到 Cloudflare Pages 的静态站点
-build_data3.py       词库构建脚本
-sense_judge.py       义项归类（大纲义 / 熟词生义 / 中性义）
-gloss_syn.py         中文释义同义组
-build_single.py      打包单文件版 + 部署目录
-test/                jsdom 功能测试、无痛模式 FSRS 测试与同步主题测试
+scripts/
+  build_single.py    打包单文件版 + 部署目录
+  build_multilingual_decks.py  多语言 v3 分片与注册表同步
+  en/                英语词库构建脚本（build_data3 / sense_judge / gloss_syn / build_relmap / fetch_youdao）
+  jp_pipeline/       日语 JLPT 数据流水线与质量审计
+test/                jsdom 功能测试、无痛模式 FSRS 测试、隔离与同步测试
 ```
 
 ### 日语 JLPT N5–N1 参考词库（官方不公布分级词表）
@@ -143,11 +144,11 @@ test/                jsdom 功能测试、无痛模式 FSRS 测试与同步主�
 ### 构建、测试与部署
 
 ```bash
-python3 build_data3.py       # 英语词库构建（需 data/raw/ecdict.csv）
+python3 scripts/en/build_data3.py  # 英语词库构建（需 data/raw/ecdict.csv）
 python scripts/fetch_jp_sources.py
 python scripts/fetch_jp_wikimedia_audio.py --max-pages 10
 python -m scripts.jp_pipeline.build_decks --levels all
-python build_single.py       # 生成 dist/VocabPass.html (24.86 MiB) 与 dist/site/
+python scripts/build_single.py     # 生成 dist/VocabPass.html (24.84 MiB) 与 dist/site/
 node test/ja_n5_n4_quality.js
 node test/multilingual_e2e_regression.js
 node test/perf_benchmark.js

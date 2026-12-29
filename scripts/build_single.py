@@ -74,8 +74,10 @@ def main():
     os.makedirs(site_dir / 'desk', exist_ok=True)
     for image in desk_images:
         shutil.copyfile(image, site_dir / 'desk' / image.name)
-    for f in ['index.html', 'style.css', 'audio.js', 'app.js', 'data.js', 'manifest.webmanifest']:
-        (site_dir / f).write_text((www_dir / f).read_text(encoding='utf-8'), encoding='utf-8')
+    for f in ['index.html', 'style.css', 'audio.js', 'app.js', 'data.js', 'manifest.webmanifest', '_routes.json']:
+        src_fp = www_dir / f
+        if src_fp.exists():
+            (site_dir / f).write_text(src_fp.read_text(encoding='utf-8'), encoding='utf-8')
     os.makedirs(site_dir / 'icons', exist_ok=True)
     for f in os.listdir(www_dir / 'icons'):
         shutil.copyfile(www_dir / 'icons' / f, site_dir / 'icons' / f)

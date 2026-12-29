@@ -15,9 +15,9 @@
 
 ## 来源分布
 
-- 释义来源：{'kaikki-zh-trad': 288, 'curated-zh': 212, 'kaikki-zh-simp': 174}
+- 释义来源：{'kaikki-zh-trad': 288, 'curated-zh': 213, 'kaikki-zh-simp': 173}
 - 例句来源：{'tatoeba-indirect': 164, 'curated-teaching': 152, 'tatoeba-direct': 101, 'tatoeba-matched': 233, 'curated-zh-ja': 24}
-- 校对状态：{'wiktionary-verified': 462, 'reviewed': 212}
+- 校对状态：{'wiktionary-verified': 461, 'reviewed': 213}
 
 ## 分层抽样预览（前 10 条）
 

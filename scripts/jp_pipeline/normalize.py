@@ -29,7 +29,8 @@ WIKI_HEAD_NOISE_RE = re.compile(
     r"^[·•・\-*?？]+\s*(?:[自他形名副代接感助连量数五一サカ]{1,4}\s*)+|"
     r"^(?:动词|動詞)[单單五一サカ、,，\s]{1,8}(?:\d+[.．、]\s*)?|"
     r"^[^\s【]{1,12}【[^】]{1,20}】\s*(?:[自他形名副代接感助连量数五一サカ]{1,4}\s*)?(?:\d+[.．、]\s*)?|"
-    r"^(?:上一|下一|上二|下二|五段|一段|サ变|カ变|自サ|他サ|自五|他五|自一|他一|及物（他）|不及物（自）|及物|不及物|他动词|自动词|他动|自动|名|形|副|代)\s*(?:\d+[.．、]\s*)?[/／、:：]?\s*|"
+    r"^(?:上一|下一|上二|下二|五段|一段|サ变|カ变|自サ|他サ|自五|他五|自一|他一|及物（他）|不及物（自）|及物|不及物|他动词|自动词|形容动词|形容词|动词|名词|副词|代词|感叹词|接续词|连词|助词|量词|形动|他动|自动|名|动|形|副|代|叹|连|介|助|量|接|数|拟)\s*(?:\d+[.．、]\s*)?[/／、:：]?\s*|"
+    r"^(?:\d+[.．、]|[①②③④⑤])\s*|"
     r"^(?:〔[^〕]{1,24}〕|\[[^\]]{1,24}\]|（[^）]{1,18}）)\s*"
 )
 JP_HEAD_PREFIX_RE = re.compile(r"^[\u3040-\u30ff\u4e00-\u9fff々ー・,，、\s]{1,14}[：:]\s*")
@@ -206,18 +207,25 @@ def clean_zh_gloss(raw: str) -> str:
     if not s:
         return ""
     s = re.sub(r"\s+", " ", s)
-    # Remove trailing example phrases in common Wiktionary inline dictionary format (e.g., "1. 借出。 本を贷す 借书。")
-    for _ in range(3):
+    # Remove leading POS / numbering / wiki noise repeatedly (e.g. "形动 1. ...")
+    for _ in range(4):
         s2 = WIKI_HEAD_NOISE_RE.sub("", s).strip()
         if s2 == s:
             break
         s = s2
-    # Strip leading "1. " or "①" numbering
-    s = re.sub(r"^(?:\d+[.．、]|[①②③④⑤])\s*", "", s)
     # Strip trailing wiki section markers like "2. ..."
     s = re.sub(r"\s+2[.．、]\s+.*$", "", s)
+    # Strip inline Wiktionary compound/example text after period + space or circled sense markers
+    s = re.sub(r"。\s*[①②③④⑤].*$", "", s)
+    s = re.sub(r"。\s+.*$", "", s)
     # Remove inline pronunciation brackets like 〔...〕 left mid-string
     s = re.sub(r"〔[^〕]{1,24}〕", "", s)
+    # Remove long editorial square-bracket notes and unwrap short/stray brackets
+    s = re.sub(r"\[[^\[\]]{8,}\]?", "", s)
+    s = re.sub(r"\[([^\[\]]{1,7})\]+", r"\1", s)
+    s = s.replace("[", "").replace("]", "")
+    # Strip stray circled sense markers anywhere
+    s = re.sub(r"[①②③④⑤]\s*", "", s)
     # Remove short ASCII-only English parentheticals like "(this)" or "(iu)"
     s = re.sub(r"\s*[（(][A-Za-z][A-Za-z\s'\-]{0,20}[）)]", "", s)
     # Drop raw meta/conjugation/kanji-metadata entries early

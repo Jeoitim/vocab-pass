@@ -22,6 +22,7 @@ const CJK_RE = /[\u4e00-\u9fff]/;
 const META_RE = /(?:尚未创建|尚未創建|对应的日语汉字有|音节.{0,4}[（(]|年级汉字|表外汉字|新字体汉字|旧字体形式|常用汉字|的另一种写法|的连用形|的命令形|的假设形|的仮定形|的关西写法|的截断形式|\[godan\]|\[ichidan\]|===|【|】)/;
 const LATIN_WORD_RE = /[A-Za-z]{3,}/;
 const TRAD_RE = /[國學語書買賣說長門開關間時間車馬鳥魚龍東風電頭飯飲館駅驛廣點體邊過還這進達選運鄰郵鐵銀錢鏡鐘響頁題願顔類飛餅餓鮮點齊齒齡誰]/;
+const GLOSS_DIRTY_RE = /^(?:形动|动|名|形|副|代|叹|连|介|助|量|接|数|拟)\s|。\s+|\[|\]|[①②③④⑤]|^\d+[.．、]\s/;
 
 const checkLevels = process.argv.slice(2).length ? process.argv.slice(2) : ['n5', 'n4', 'n3', 'n2', 'n1'];
 const globalSeen = new Map();
@@ -38,7 +39,7 @@ for (const lvl of checkLevels) {
 
   const ids = new Set();
   const keys = new Set();
-  let readingOk = 0, zhOk = 0, exOk = 0, jaReadOk = 0, srcOk = 0, metaBad = 0, enBad = 0, tradBad = 0, fakePitch = 0, dupKeys = 0, dupIds = 0;
+  let readingOk = 0, zhOk = 0, exOk = 0, jaReadOk = 0, srcOk = 0, metaBad = 0, enBad = 0, tradBad = 0, fakePitch = 0, dupKeys = 0, dupIds = 0, glossDirty = 0;
 
   for (const x of words) {
     if (ids.has(x.id)) dupIds++;
@@ -57,6 +58,9 @@ for (const lvl of checkLevels) {
     if (META_RE.test(m)) { metaBad++; console.error(`  meta noise: ${k} -> ${m}`); }
     if (LATIN_WORD_RE.test(m)) { enBad++; console.error(`  en leak: ${k} -> ${m}`); }
     if (TRAD_RE.test(m)) { tradBad++; console.error(`  trad char: ${k} -> ${m}`); }
+    const allTexts = [m, ...((x.s || []).map(sn => (sn && sn.c) || ''))];
+    const dirtyTxt = allTexts.find(t => GLOSS_DIRTY_RE.test((t || '').trim()));
+    if (dirtyTxt) { glossDirty++; console.error(`  gloss dirty: ${k} -> ${dirtyTxt}`); }
     if (x.pitch !== undefined && x.pitch !== null && x.pitch !== '') fakePitch++;
     const exs = (x.s || []).flatMap(s => s.e || []);
     if (exs.length > 0 && exs.some(e => e.ja && e.zh)) exOk++;
@@ -74,6 +78,7 @@ for (const lvl of checkLevels) {
   assert(metaBad === 0, `${id} 无 Wiktionary 元数据噪声 (${metaBad})`);
   assert(enBad === 0, `${id} 无英文释义泄漏 (${enBad})`);
   assert(tradBad === 0, `${id} 无常见繁体字残留 (${tradBad})`);
+  assert(glossDirty === 0, `${id} 无 Kaikki 释义脏串 (${glossDirty})`);
   assert(fakePitch === 0, `${id} 未编造音调标记 (${fakePitch})`);
 
   if (lvl === 'n5') {
@@ -82,6 +87,12 @@ for (const lvl of checkLevels) {
     const hashi1 = words.find(x => x.w === 'はし' && x.r === 'はし');
     const hashi2 = words.find(x => x.w === '橋' && x.r === 'はし');
     assert(!!hashi1 && !!hashi2 && hashi1.id !== hashi2.id, 'N5 同音词「はし(筷子)/(橋)」独立存在');
+    const yuumei = words.find(x => x.w === '有名' && x.r === 'ゆうめい');
+    assert(!!yuumei && !/^动\s/.test(yuumei.m || '') && !(yuumei.m || '').includes('有名无实'),
+      `N5「有名」释义已清理: ${yuumei && yuumei.m}`);
+    const kouban = words.find(x => x.w === '交番' && x.r === 'こうばん');
+    assert(!!kouban && (kouban.m || '').includes('派出所'),
+      `N5「交番」释义为 N5 核心义（派出所）: ${kouban && kouban.m}`);
   }
 }
 

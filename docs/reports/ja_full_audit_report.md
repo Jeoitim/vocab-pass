@@ -25,9 +25,9 @@
 
 ## 三、来源、许可、审校状态与语言标签分布
 
-- 释义来源：`{'kaikki-zh-trad': 2594, 'curated-zh': 3454, 'kaikki-zh-simp': 1760}`
+- 释义来源：`{'kaikki-zh-trad': 2593, 'curated-zh': 3456, 'kaikki-zh-simp': 1759}`
 - 例句来源：`{'tatoeba-indirect': 2342, 'curated-teaching': 2345, 'tatoeba-direct': 678, 'tatoeba-matched': 2354, 'curated-zh-ja': 89}`
-- 校对状态：`{'wiktionary-verified': 4354, 'reviewed': 3454}`（待人工复核 draft：`0`）
+- 校对状态：`{'wiktionary-verified': 4352, 'reviewed': 3456}`（待人工复核 draft：`0`）
 - 词条许可组成：`{'CC BY-SA 4.0': 7808}`
 - 语言现象标签：`{'kana_only': 1155, 'loanword': 535, 'compound_verb': 114, 'transitivity_pair': 101, 'onomatopoeia': 67, 'false_friend': 46, 'homograph': 19, 'formal': 19, 'polysemous': 13, 'spoken': 13, 'register_formal': 13, 'conjugation_focus': 3}`
 

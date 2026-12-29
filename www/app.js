@@ -3225,6 +3225,24 @@
     if (isDeckOfflineMissing(d)) return '未包含';
     const lang = d.lang || 'en';
     const st = langStates[lang];
+    if (lang === 'ja' && pickerPreview.lang === 'ja' && pickerPreview.scope === 'cumulative' && d.id !== 'jlpt-n5') {
+      const cumIds = DECKS_CUMULATIVE_JA(d.id);
+      const cumTotal = cumIds.reduce((sum, id) => sum + ((deckOf(id) || {}).count || 0), 0);
+      if (cumIds.every(id => deckCache.has(id))) {
+        const seen = new Set();
+        let learned = 0;
+        for (const id of cumIds) {
+          for (const w of deckCache.get(id).words) {
+            const wid = itemIdOf(w);
+            if (wid < 0 || seen.has(wid)) continue;
+            seen.add(wid);
+            if (st && st.marks && st.marks[wid]) learned++;
+          }
+        }
+        return learned > 0 ? `已学 ${learned} / ${cumTotal}` : `含前级 · ${cumTotal} 词`;
+      }
+      return `含前级 · ${cumTotal} 词`;
+    }
     if (deckCache.has(d.id)) {
       const sh = deckCache.get(d.id);
       let learned = 0;
@@ -3331,8 +3349,24 @@
       el.querySelector('.ja-scope-bar').addEventListener('click', ev => {
         const btn = ev.target.closest('.ja-scope-btn');
         if (!btn) return;
-        pickerPreview.scope = btn.dataset.scope;
+        const nextScope = btn.dataset.scope;
+        pickerPreview.scope = nextScope;
         el.querySelectorAll('.ja-scope-btn').forEach(b => b.classList.toggle('active', b === btn));
+        // 当前已在日语 N4–N1 时立即生效，无需再次点击词库行
+        if (activeLang === 'ja' && pickerPreview.lang === 'ja' && curDeck !== 'jlpt-n5') {
+          if (nextScope !== (langStates.ja.settings.scope || 'level')) {
+            switchContext('ja', curDeck, { scope: nextScope }).then(ok => {
+              if (ok) {
+                renderDeckPickerBody(el);
+                const lbl = nextScope === 'cumulative' ? '含前级复习' : '本级新增';
+                toast(`已切换为「${lbl}」（共 ${baseSet.size} 词）`);
+              }
+            });
+          }
+        } else {
+          // 处于跨语言预览态时仅刷新列表词数预览，不改动当前语言学习状态
+          renderDeckPickerBody(el);
+        }
       });
 
       const pickDeck = item => {

@@ -140,7 +140,29 @@ w.eval(fs.readFileSync('www/app.js','utf8'));
   t(w.document.querySelector('#deck-sheet .lang-tab[data-lang="ja"]').getAttribute('aria-selected')==='true',
     '重新打开弹窗默认选中当前语言（日语）');
   t(!w.document.querySelector('#deck-sheet .ja-scope-bar').hidden,'N4 下显示本级/累计范围开关');
+  // 直接点击「本级新增」与「含前级复习」应立即生效，无需再次点击词库行
+  w.document.querySelector('#deck-sheet .ja-scope-btn[data-scope="level"]').click();
+  await new Promise(r=>setTimeout(r,200));
+  t(w.__VP_TEST__.getState('ja').settings.scope==='level' && $('#home-total').textContent.trim()==='/ '+jaN4.count && $('#deck-line').textContent.includes('本级新增'),
+    `N4 下点击「本级新增」立即生效（/ ${jaN4.count}）`);
+  w.document.querySelector('#deck-sheet .ja-scope-btn[data-scope="cumulative"]').click();
+  await new Promise(r=>setTimeout(r,200));
+  t(w.__VP_TEST__.getState('ja').settings.scope==='cumulative' && $('#home-total').textContent.trim()==='/ '+cumLen && $('#deck-line').textContent.includes('含前级复习'),
+    `N4 下点击「含前级复习」立即生效（/ ${cumLen}）`);
   w.document.querySelector('#deck-sheet .modal-close').click();
+
+  // 切回英语后在弹窗内预览日语并切换「含前级复习」，应仅更新预览词数而不改当前英语状态
+  await w.__VP_TEST__.switchContext('en','kaoyan',{silent:true});
+  $('#deck-pill').click();
+  w.document.querySelector('#deck-sheet .lang-tab[data-lang="ja"]').click();
+  w.document.querySelector('#deck-sheet .ja-scope-btn[data-scope="level"]').click();
+  const n4PreviewLvl=w.document.querySelector('#deck-sheet .deck-item[data-id="jlpt-n4"] .deck-ct').textContent;
+  w.document.querySelector('#deck-sheet .ja-scope-btn[data-scope="cumulative"]').click();
+  const n4PreviewCum=w.document.querySelector('#deck-sheet .deck-item[data-id="jlpt-n4"] .deck-ct').textContent;
+  t(w.__VP_TEST__.getActiveLang()==='en' && n4PreviewLvl.includes(String(jaN4.count)) && n4PreviewCum.includes(String(cumLen)),
+    `英语态预览日语切换范围仅更新预览计数 (${n4PreviewLvl} → ${n4PreviewCum})，不改动当前语言`);
+  w.document.querySelector('#deck-sheet .modal-close').click();
+  await w.__VP_TEST__.switchContext('ja','jlpt-n4',{scope:'cumulative',silent:true});
 
   const failOk=await w.__VP_TEST__.switchContext('ja','missing-deck',{silent:true});
   t(failOk===false && w.__VP_TEST__.getCurrentDeck()==='jlpt-n4','词库加载失败时留在原词库');

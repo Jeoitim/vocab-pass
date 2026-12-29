@@ -191,13 +191,17 @@ function createEnv() {
   $('#inp-painless-limit').dispatchEvent(new w.Event('change', { bubbles: true }));
   $('#btn-start').click();
 
-  assert(!$('#card-ja-tools').hidden, '日语卡片显示 [看读音] [听发音] 工具');
+  assert(!$('#btn-ja-speak'), '日语卡片不再重复放置「听发音」按钮（统一复用底部发音栏）');
+  assert($('#reveal-hint').textContent === '轻点卡片看释义 · 左右滑动切换单词', '日语与英语卡片底部提示文案一致');
   assert(!$('#card-context').hidden, '日语卡片正面显示短语境提示');
 
-  // 测试看读音不触发翻开释义，且切卡停止旧音频
+  // 测试看读音不触发翻开释义，支持 R 快捷键，底部发音栏朗读日语假名，且切卡停止旧音频
   const cancelBefore = getCancelled();
   const readBtn = $('#btn-ja-reading');
+  const firstJaWord = T.getWordById(T.getState('ja').session.ids[T.getState('ja').session.pos]);
+  assert(!!firstJaWord, '日语本轮首卡有效');
   if (!readBtn.hidden) {
+    assert(!$('#card-ja-phon').hidden, '含汉字词显示统一音标槽位 #card-ja-phon');
     readBtn.click();
     assert(!$('#card-reading').hidden && $('#card-detail').hidden, '点击「看读音」仅揭示假名，不翻开释义');
     const tr = T.getCardTrack();
@@ -206,11 +210,24 @@ function createEnv() {
     const out = T.inferJapanesePainlessRating(tr, tr.shownAt + 2000);
     assert(out.rating === 3 && out.weakReading === 1 && out.weakMeaning === 0,
       '看读音后未看释义：记 weakReading，不误判词义遗忘');
+    // 验证 R 快捷键可收起/展开读音
+    $('#card').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+    assert($('#card-reading').hidden, '按 R 键可收起读音');
+    $('#card').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
+    assert(!$('#card-reading').hidden, '再次按 R 键可显示读音');
   }
+  spoken.length = 0;
+  $('#btn-speak-painless').click();
+  assert(spoken.length > 0 && spoken[0].text === firstJaWord.r,
+    `底部统一发音按钮朗读当前日语词核定假名 (${firstJaWord.r})`);
 
-  // 测试折叠构词区暂停计时
+  // 测试折叠构词区暂停计时 & 统一 .outline / .fold 样式类
   $('#card').click();
   assert(!$('#card-detail').hidden, '轻点卡片展开日语释义');
+  assert($('#card-detail').querySelector('.outline') && $('#card-detail').innerHTML.includes('参考释义'),
+    '日语展开释义复用英语 .outline（参考释义）样式');
+  assert($('#card-detail').querySelectorAll('details.fold.ja-fold').length >= 2,
+    '日语折叠区块复用英语 .fold 样式类');
   assert($('#card-detail').innerHTML.includes('构词与用法') && $('#card-detail').innerHTML.includes('数据来源与许可'),
     '展开释义含可折叠构词与数据来源区块');
   const morphFold = $('#card-detail details[data-fold="morph"]');
@@ -231,10 +248,10 @@ function createEnv() {
   const seenPureKanaHidden = { ok: false };
   for (let step = 0; step < 25; step++) {
     const cw = T.getWords().find(x => x.w === $('#card-word').textContent);
-    if (cw && cw.w === cw.r && $('#btn-ja-reading').hidden) seenPureKanaHidden.ok = true;
+    if (cw && cw.w === cw.r && $('#btn-ja-reading').hidden && $('#card-ja-phon').hidden) seenPureKanaHidden.ok = true;
     $('#btn-next').click();
   }
-  assert(seenPureKanaHidden.ok, '纯假名词隐藏重复的「看读音」按钮');
+  assert(seenPureKanaHidden.ok, '纯假名词隐藏重复的「看读音」按钮与音标槽位');
   assert(!$('#study-done').hidden, 'N5 全部 26 词无痛试学完整走通并展示 Stella 总结');
 
   // 验证没有词条在首次学习就毕业成「熟悉」

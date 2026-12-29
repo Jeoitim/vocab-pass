@@ -1418,6 +1418,8 @@
       const showReadingInitially = !pureKana && (
         D.jaReadingMode === 'always' || (D.jaReadingMode === 'auto' && !m)
       );
+      const jaPhon = $('#card-ja-phon');
+      if (jaPhon) jaPhon.hidden = pureKana;
       const readingEl = $('#card-reading');
       if (readingEl) {
         readingEl.textContent = x.r || '';
@@ -1429,23 +1431,24 @@
         ctxEl.innerHTML = ctx ? highlightJaContext(ctx, x.w) : '';
         ctxEl.hidden = !ctx;
       }
-      const jaTools = $('#card-ja-tools');
-      if (jaTools) jaTools.hidden = false;
       const readBtn = $('#btn-ja-reading');
       if (readBtn) {
         readBtn.hidden = pureKana;
         readBtn.textContent = showReadingInitially ? '隐藏读音' : '看读音';
         readBtn.classList.toggle('active', showReadingInitially);
+        readBtn.setAttribute('aria-pressed', String(showReadingInitially));
       }
       const audioNote = $('#card-audio-note');
       if (audioNote) { audioNote.textContent = ''; audioNote.hidden = true; }
       $('#card-phon').textContent = '';
-      if (rh) rh.textContent = painless ? '先看语境或点「看读音」· 轻点展开释义' : '轻点卡片 / 空格 显示释义';
+      $('#card-phon').hidden = true;
     } else {
+      if ($('#card-ja-phon')) $('#card-ja-phon').hidden = true;
       if ($('#card-reading')) $('#card-reading').hidden = true;
+      if ($('#btn-ja-reading')) $('#btn-ja-reading').hidden = true;
       if ($('#card-context')) $('#card-context').hidden = true;
-      if ($('#card-ja-tools')) $('#card-ja-tools').hidden = true;
       if ($('#card-audio-note')) $('#card-audio-note').hidden = true;
+      $('#card-phon').hidden = false;
       $('#card-phon').textContent = D.phon ? (x.p || '') : '';
     }
     $('#card-detail').innerHTML = isJa ? detailHTMLJa(x) : detailHTML(x);
@@ -1806,7 +1809,7 @@
     const fc = S.fsrs[curveIdx];
     const curS = (fc && fc.s) ? Math.min(CURVE_MAX_S, fc.s) : (markOf(curveIdx) === 1 ? 10 : markOf(curveIdx) === 3 ? 0.5 : 2.5);
     const sliderVal = stabilityToSlider(curS);
-    if ($('#curve-word-sub')) $('#curve-word-sub').textContent = x.w + (x.p ? '  ' + x.p : '');
+    if ($('#curve-word-sub')) $('#curve-word-sub').textContent = x.w + (x.p ? '  ' + x.p : (x.r && x.r !== x.w ? '  ' + x.r : ''));
     if ($('#curve-slider')) $('#curve-slider').value = String(sliderVal);
 
     curveLogs = [];
@@ -1936,7 +1939,7 @@
   window.addEventListener('mousemove', e => { if (swipeState) onSwipeMove(e.clientX, e.clientY); });
   window.addEventListener('mouseup', () => { if (swipeState) onSwipeEnd(); });
 
-  // 卡片内「看读音」与「听发音」按钮（绝不误触翻开释义）
+  // 卡片内「看读音」按钮（绝不误触翻开释义）
   if ($('#btn-ja-reading')) {
     $('#btn-ja-reading').addEventListener('click', e => {
       e.stopPropagation();
@@ -1948,16 +1951,11 @@
       rEl.hidden = !willShow;
       e.currentTarget.textContent = willShow ? '隐藏读音' : '看读音';
       e.currentTarget.classList.toggle('active', willShow);
+      e.currentTarget.setAttribute('aria-pressed', String(willShow));
       if (willShow && !cardTrack.readingRevealed) {
         cardTrack.readingRevealed = true;
         cardTrack.readingRevealedAt = Date.now();
       }
-    });
-  }
-  if ($('#btn-ja-speak')) {
-    $('#btn-ja-speak').addEventListener('click', e => {
-      e.stopPropagation();
-      speak(currentWord());
     });
   }
   // 卡片内例句朗读 & 跳转自他动词对照
@@ -1988,7 +1986,7 @@
 
   $('#card').addEventListener('click', e => {
     if (justSwiped) return;
-    if (e.target.closest('button, summary, details, #card-menu-wrap, #card-ja-tools')) return;
+    if (e.target.closest('button, summary, details, #card-menu-wrap')) return;
     revealCard();
   });
   $('#btn-prev').addEventListener('click', painlessPrev);
@@ -2091,7 +2089,7 @@
     if (Array.isArray(x.alt) && x.alt.length) {
       out.push(`<div class="ja-alt-line">常用异体：${esc(x.alt.join(' / '))}</div>`);
     }
-    if (x.m) out.push(`<div class="ja-core-meaning">${esc(x.m)}</div>`);
+    if (x.m) out.push(`<div class="outline"><b>参考释义</b>　${esc(x.m)}</div>`);
     if (x.note) {
       out.push(`<div class="ja-note-box">${esc(x.note)}</div>`);
     }
@@ -2112,7 +2110,7 @@
       };
       out.push(renderSense(senses[0], 0));
       if (senses.length > 1) {
-        out.push(`<details class="ja-fold" data-fold="senses"><summary>其他义项（${senses.length - 1}）</summary><div class="ja-fold-body">${senses.slice(1).map((s, idx) => renderSense(s, idx + 1)).join('')}</div></details>`);
+        out.push(`<details class="fold ja-fold" data-fold="senses"><summary>其他义项（${senses.length - 1}）</summary><div class="ja-fold-body">${senses.slice(1).map((s, idx) => renderSense(s, idx + 1)).join('')}</div></details>`);
       }
     }
 
@@ -2122,7 +2120,7 @@
         return pw && pw.r === x.pair.r;
       });
       const trLabel = x.pair.trans === 'vi' ? '自动词' : '他动词';
-      out.push(`<details class="ja-fold" data-fold="pair"><summary>自他动词对照</summary><div class="ja-fold-body">` +
+      out.push(`<details class="fold ja-fold" data-fold="pair"><summary>自他动词对照</summary><div class="ja-fold-body">` +
         `<div>对应${trLabel}：<b>${esc(x.pair.w)}（${esc(x.pair.r)}）</b>　${esc(x.pair.m || '')}</div>` +
         (pairIds.length ? `<button type="button" class="ja-pair-btn rel-link" data-id="${pairIds[0]}">查看「${esc(x.pair.w)}」</button>` : '') +
         `</div></details>`);
@@ -2131,7 +2129,7 @@
     if (x.morph || x.note) {
       const mType = (x.morph && MORPH_TYPE_LABEL[x.morph.type]) || '用法提示';
       const parts = (x.morph && Array.isArray(x.morph.parts)) ? x.morph.parts : [];
-      out.push(`<details class="ja-fold" data-fold="morph"><summary>构词与用法 · ${esc(mType)}</summary><div class="ja-fold-body">` +
+      out.push(`<details class="fold ja-fold" data-fold="morph"><summary>构词与用法 · ${esc(mType)}</summary><div class="ja-fold-body">` +
         (parts.length ? `<div class="ja-parts">${parts.map(p => `<span class="ja-part">${esc(p)}</span>`).join('')}</div>` : '') +
         (x.morph && x.morph.summary ? `<div>${esc(x.morph.summary)}</div>` : '') +
         (x.note ? `<div class="ja-note-box">${esc(x.note)}</div>` : '') +
@@ -2146,7 +2144,7 @@
     const audLine = wordAud && wordAud.kind === 'human'
       ? `<br>词音：真人录音（${esc(wordAud.author || 'Tofugu / WaniKani')}，${esc(wordAud.license || 'CC BY-SA 4.0')}）`
       : '';
-    out.push(`<details class="ja-fold" data-fold="source"><summary>数据来源与许可</summary><div class="ja-fold-body">` +
+    out.push(`<details class="fold ja-fold" data-fold="source"><summary>数据来源与许可</summary><div class="ja-fold-body">` +
       `词条：${esc(src.headword || '—')}　释义：${esc(src.gloss || '—')}　例句：${esc(src.example || '—')}<br>` +
       (x.jmdictId ? `词典参考编号：${esc(x.jmdictId)}　` : '') +
       `许可：${esc(x.license || 'CC BY-SA 4.0')}　状态：${esc(statusMap[x.reviewStatus] || x.reviewStatus || '待校对')}` +
@@ -4235,6 +4233,10 @@
       }
       if (e.key === 'ArrowRight') { e.preventDefault(); painlessNext(); }
       else if (e.key === 'ArrowLeft' || e.key === 'Backspace') { e.preventDefault(); painlessPrev(); }
+      else if (e.key.toLowerCase() === 'r' && activeLang === 'ja') {
+        const rb = $('#btn-ja-reading');
+        if (rb && !rb.hidden) { e.preventDefault(); rb.click(); }
+      }
       else if (e.key.toLowerCase() === 's') { speak(currentWord()); }
       return;
     }
@@ -4247,6 +4249,10 @@
     else if (e.key === '2') { revealCard(); mark(2); }
     else if (e.key === '3') { revealCard(); mark(3); }
     else if (e.key === 'Backspace' || e.key === 'ArrowLeft') { e.preventDefault(); undo(); }
+    else if (e.key.toLowerCase() === 'r' && activeLang === 'ja') {
+      const rb = $('#btn-ja-reading');
+      if (rb && !rb.hidden) { e.preventDefault(); rb.click(); }
+    }
     else if (e.key.toLowerCase() === 's') { speak(currentWord()); }
     else if (e.key === 'ArrowRight') { mark(0); }
   });

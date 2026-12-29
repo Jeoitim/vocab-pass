@@ -1434,9 +1434,10 @@
       const readBtn = $('#btn-ja-reading');
       if (readBtn) {
         readBtn.hidden = pureKana;
-        readBtn.textContent = showReadingInitially ? '隐藏读音' : '看读音';
         readBtn.classList.toggle('active', showReadingInitially);
         readBtn.setAttribute('aria-pressed', String(showReadingInitially));
+        readBtn.setAttribute('aria-label', showReadingInitially ? '隐藏读音' : '显示读音');
+        readBtn.title = showReadingInitially ? '隐藏读音 (R)' : '显示读音 (R)';
       }
       const audioNote = $('#card-audio-note');
       if (audioNote) { audioNote.textContent = ''; audioNote.hidden = true; }
@@ -1949,9 +1950,10 @@
       if (!rEl) return;
       const willShow = rEl.hidden;
       rEl.hidden = !willShow;
-      e.currentTarget.textContent = willShow ? '隐藏读音' : '看读音';
       e.currentTarget.classList.toggle('active', willShow);
       e.currentTarget.setAttribute('aria-pressed', String(willShow));
+      e.currentTarget.setAttribute('aria-label', willShow ? '隐藏读音' : '显示读音');
+      e.currentTarget.title = willShow ? '隐藏读音 (R)' : '显示读音 (R)';
       if (willShow && !cardTrack.readingRevealed) {
         cardTrack.readingRevealed = true;
         cardTrack.readingRevealedAt = Date.now();
@@ -2057,6 +2059,10 @@
     transitivity: '自他对照', loanword: '外来语', onomatopoeia: '拟声拟态',
     false_friend: '日中同形辨析', usage: '用法提示'
   };
+  const SVG_SPEAK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3zM16 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>';
+  const SVG_CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+  const SVG_ARROW_RIGHT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>';
+
   function jaExampleHTML(e, showRuby) {
     const text = (showRuby && e.ruby) ? renderRubyHTML(e.ruby) : esc(e.ja || '');
     const readAttr = esc(e.jaRead || e.ja || '');
@@ -2064,7 +2070,7 @@
     return `<div class="ex"><div class="ja-ex-row"><div class="ja-ex-text">` +
       `<div class="ja-ex-ja">${text}</div>` +
       `<div class="zh">${esc(e.zh || '')}</div>` +
-      `</div><button type="button" class="btn-ex-speak" data-read="${readAttr}" data-exid="${idAttr}" title="朗读例句">听例句</button></div></div>`;
+      `</div><button type="button" class="icon-btn btn-ex-speak" data-read="${readAttr}" data-exid="${idAttr}" title="朗读例句" aria-label="朗读例句">${SVG_SPEAK}</button></div></div>`;
   }
   function detailHTMLJa(x) {
     const out = [];
@@ -2122,7 +2128,7 @@
       const trLabel = x.pair.trans === 'vi' ? '自动词' : '他动词';
       out.push(`<details class="fold ja-fold" data-fold="pair"><summary>自他动词对照</summary><div class="ja-fold-body">` +
         `<div>对应${trLabel}：<b>${esc(x.pair.w)}（${esc(x.pair.r)}）</b>　${esc(x.pair.m || '')}</div>` +
-        (pairIds.length ? `<button type="button" class="ja-pair-btn rel-link" data-id="${pairIds[0]}">查看「${esc(x.pair.w)}」</button>` : '') +
+        (pairIds.length ? `<button type="button" class="ja-pair-btn rel-link" data-id="${pairIds[0]}" aria-label="查看「${esc(x.pair.w)}」"><span>${esc(x.pair.w)}</span>${SVG_ARROW_RIGHT}</button>` : '') +
         `</div></details>`);
     }
 
@@ -2501,10 +2507,13 @@
       modalEl.className = 'modal';
       modalEl.innerHTML = `<div class="modal-mask"></div><div class="modal-box">
         <div class="modal-head">
-          <div class="modal-word"></div>
+          <div class="modal-word-row">
+            <div class="modal-word"></div>
+            <button type="button" class="icon-btn modal-speak" aria-label="朗读单词" title="朗读单词">${SVG_SPEAK}</button>
+          </div>
           <div class="modal-phon"></div>
           <div class="exam-tags modal-exam"></div>
-          <button class="modal-close" aria-label="关闭">✕</button>
+          <button class="modal-close" aria-label="关闭">${SVG_CLOSE}</button>
         </div>
         <div class="modal-body"></div>
         <div class="modal-foot">
@@ -2516,6 +2525,10 @@
       document.body.appendChild(modalEl);
       modalEl.querySelector('.modal-mask').addEventListener('click', closeWord);
       modalEl.querySelector('.modal-close').addEventListener('click', closeWord);
+      modalEl.querySelector('.modal-speak').addEventListener('click', ev => {
+        ev.stopPropagation();
+        speak(wordById(+modalEl.dataset.i));
+      });
       modalEl.querySelector('.modal-foot').addEventListener('click', ev => {
         const b = ev.target.closest('.mark'); if (!b) return;
         const cur = markOf(+modalEl.dataset.i), m = +b.dataset.m;
@@ -3277,7 +3290,7 @@
             <button type="button" class="lang-tab" role="tab" data-lang="ja" aria-selected="false">日语</button>
           </div>
           <div class="lang-iso-note">英语与日语分别记录学习进度</div>
-          <button class="modal-close" aria-label="关闭">✕</button>
+          <button class="modal-close" aria-label="关闭">${SVG_CLOSE}</button>
         </div>
         <div class="modal-body">
           <div class="deck-list"></div>

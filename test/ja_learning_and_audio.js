@@ -192,18 +192,23 @@ function createEnv() {
   $('#btn-start').click();
 
   assert(!$('#btn-ja-speak'), '日语卡片不再重复放置「听发音」按钮（统一复用底部发音栏）');
+  assert($('#btn-quit').querySelector('svg') && $('#btn-quit').getAttribute('aria-label') === '结束本轮',
+    '结束本轮按钮使用图形图标并保留无障碍标签');
   assert($('#reveal-hint').textContent === '轻点卡片看释义 · 左右滑动切换单词', '日语与英语卡片底部提示文案一致');
   assert(!$('#card-context').hidden, '日语卡片正面显示短语境提示');
 
   // 测试看读音不触发翻开释义，支持 R 快捷键，底部发音栏朗读日语假名，且切卡停止旧音频
   const cancelBefore = getCancelled();
   const readBtn = $('#btn-ja-reading');
+  assert(readBtn.querySelectorAll('svg').length === 2, '读音切换按钮使用眼睛/隐藏 SVG 双图标');
   const firstJaWord = T.getWordById(T.getState('ja').session.ids[T.getState('ja').session.pos]);
   assert(!!firstJaWord, '日语本轮首卡有效');
   if (!readBtn.hidden) {
     assert(!$('#card-ja-phon').hidden, '含汉字词显示统一音标槽位 #card-ja-phon');
     readBtn.click();
     assert(!$('#card-reading').hidden && $('#card-detail').hidden, '点击「看读音」仅揭示假名，不翻开释义');
+    assert(readBtn.getAttribute('aria-pressed') === 'true' && readBtn.getAttribute('aria-label') === '隐藏读音' && readBtn.querySelectorAll('svg').length === 2,
+      '切换读音后保留双图标并更新 aria-pressed / aria-label');
     const tr = T.getCardTrack();
     assert(tr.readingRevealed === true, '记录读音揭示状态');
     // 读音揭示但未翻开释义 -> 评分不会判定为词义遗忘 (1)
@@ -212,18 +217,21 @@ function createEnv() {
       '看读音后未看释义：记 weakReading，不误判词义遗忘');
     // 验证 R 快捷键可收起/展开读音
     $('#card').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
-    assert($('#card-reading').hidden, '按 R 键可收起读音');
+    assert($('#card-reading').hidden && readBtn.getAttribute('aria-pressed') === 'false', '按 R 键可收起读音');
     $('#card').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'r', bubbles: true }));
-    assert(!$('#card-reading').hidden, '再次按 R 键可显示读音');
+    assert(!$('#card-reading').hidden && readBtn.getAttribute('aria-pressed') === 'true', '再次按 R 键可显示读音');
   }
   spoken.length = 0;
   $('#btn-speak-painless').click();
   assert(spoken.length > 0 && spoken[0].text === firstJaWord.r,
     `底部统一发音按钮朗读当前日语词核定假名 (${firstJaWord.r})`);
 
-  // 测试折叠构词区暂停计时 & 统一 .outline / .fold 样式类
+  // 测试折叠构词区暂停计时 & 统一 .outline / .fold 样式类 & 例句图形朗读按钮
   $('#card').click();
   assert(!$('#card-detail').hidden, '轻点卡片展开日语释义');
+  const exSpeakBtn = $('#card-detail .btn-ex-speak');
+  assert(!!exSpeakBtn && !!exSpeakBtn.querySelector('svg') && exSpeakBtn.getAttribute('aria-label') === '朗读例句' && !exSpeakBtn.textContent.includes('听例句'),
+    '例句朗读按钮改为喇叭图形图标（无「听例句」纯文字）');
   assert($('#card-detail').querySelector('.outline') && $('#card-detail').innerHTML.includes('参考释义'),
     '日语展开释义复用英语 .outline（参考释义）样式');
   assert($('#card-detail').querySelectorAll('details.fold.ja-fold').length >= 2,

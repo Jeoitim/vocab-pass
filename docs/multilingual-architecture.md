@@ -20,9 +20,8 @@
 | 英语学习状态 | `kv.state.v3.en` / `state:v3:en` | 英语词库/范围、标记、FSRS、校准、归档、会话、`rev`、`resetGen` |
 | 日语学习状态 | `kv.state.v3.ja` / `state:v3:ja` | 日语词库/范围、标记、FSRS、读音/词义/用法薄弱标记、会话、`rev`、`resetGen` |
 | 同步元数据 | `kv.sync.meta.v3.<endpoint>.<key>.<lang>` | 按服务地址、同步码与语言三元组隔离的 `ver`、`dirty`、待同步队列、`resetConflict` |
-| 迁移状态 | `kv.migration.v3` / `migration:v3` | 旧版 v2 英语迁移回执与歧义项待确认区 |
 
-- **云端分区**：Cloudflare D1 `progress_v3(uid, lang, ver, reset_gen, payload, updated_at)`，主键 `(uid, lang)`，`CHECK (lang IN ('en', 'ja'))`。接口 `/api/sync-v3/{lang}` 校验路径语言、载荷语言、词库归属、禁用字段、`If-Match` 与 `reset_gen` 单调递增；旧 `/api/sync` 仅兼容 v2 英语客户端并拒绝 v3 或日语载荷。
+- **云端分区**：Cloudflare D1 仅保留 `progress_v3(uid, lang, ver, reset_gen, payload, updated_at)`，主键 `(uid, lang)`，`CHECK (lang IN ('en', 'ja'))`。接口 `/api/sync-v3/{lang}` 校验路径语言、载荷语言、词库归属、禁用字段、`If-Match` 与 `reset_gen` 单调递增；旧版 v2 表、`functions/api/sync.js` 与迁移兼容层均已移除。
 - **二进制紧凑编码**：`b16` 定长 16 字节编码支持 32 位 `itemId`、分钟级 `last`、`reps`、`lapses`、`st` 及 `mute`、`calibrated`、`weakReading`、`weakMeaning`、`weakUsage` 标志位。
   - 全量英语（20,169 词）：437,143 B（426.9 KiB）< 512 KiB
   - 全量日语（7,808 词）：169,326 B（165.4 KiB）< 512 KiB

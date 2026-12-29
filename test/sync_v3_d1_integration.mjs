@@ -1,6 +1,6 @@
 // P2 真实 Pages Functions + 本地 SQLite/D1 集成测试
-// 使用 Node 内置 node:sqlite 执行真实 schema.sql + migrations/0002_progress_v3.sql，
-// 直接调用 functions/api/sync-v3/[lang].js、functions/api/sync.js 与 functions/api/dav.js。
+// 使用 Node 内置 node:sqlite 执行真实 schema.sql + migrations/0001_reset_to_progress_v3.sql，
+// 直接调用 functions/api/sync-v3/[lang].js。
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createRequire } from 'node:module';
@@ -9,7 +9,6 @@ async function loadEsmFile(relPath) {
   return import('data:text/javascript;base64,' + Buffer.from(code, 'utf8').toString('base64'));
 }
 const { onRequest: syncV3Handler, _testResetTableReady } = await loadEsmFile('functions/api/sync-v3/[lang].js');
-const { onRequest: legacySyncHandler } = await loadEsmFile('functions/api/sync.js');
 
 const require = createRequire(import.meta.url);
 const { JSDOM } = require('jsdom');
@@ -23,7 +22,7 @@ const tick = ms => new Promise(r => setTimeout(r, ms || 0));
 function createLocalD1() {
   const db = new DatabaseSync(':memory:');
   db.exec(fs.readFileSync('schema.sql', 'utf8'));
-  db.exec(fs.readFileSync('migrations/0002_progress_v3.sql', 'utf8')); // 验证幂等
+  db.exec(fs.readFileSync('migrations/0001_reset_to_progress_v3.sql', 'utf8')); // 验证破坏性重建幂等
   _testResetTableReady();
   return {
     raw: db,
@@ -92,10 +91,6 @@ function createDevice(d1, fetchInterceptor, protocolUrl = 'https://vp.test/') {
       const req = new Request(u.startsWith('http') ? u : 'https://vp.test' + u, init);
       return syncV3Handler({ request: req, env: { DB: d1 }, params: { lang: mV3[1] } });
     }
-    if (u.endsWith('/api/sync')) {
-      const req = new Request(u.startsWith('http') ? u : 'https://vp.test' + u, init);
-      return legacySyncHandler({ request: req, env: { DB: d1 } });
-    }
     return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
   };
 
@@ -153,28 +148,6 @@ function createDevice(d1, fetchInterceptor, protocolUrl = 'https://vp.test/') {
       env: { DB: d1 }, params: { lang: 'en' }
     });
     assert(forbiddenField.status === 400, '服务端拒绝同步载荷携带设备设置字段 theme');
-
-    const legacyRejectV3 = await legacySyncHandler({
-      request: new Request('https://vp.test/api/sync', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'X-Sync-Uid': validUid, 'If-Match': '*' },
-        body: JSON.stringify({ payload: JSON.stringify({ v: 3, lang: 'ja', registryVersion: 1, mf: 'sp', m: { 0: 1 } }) })
-      }),
-      env: { DB: d1 }
-    });
-    assert(legacyRejectV3.status === 400, '旧 /api/sync 拒绝接收 v3 或日语载荷');
-
-    // 旧版 v2 客户端写入 /api/sync 依然正常且不污染 progress_v3
-    const legacyOk = await legacySyncHandler({
-      request: new Request('https://vp.test/api/sync', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'X-Sync-Uid': validUid, 'If-Match': '*' },
-        body: JSON.stringify({ payload: JSON.stringify({ v: 2, mf: 'sp', m: { 0: 1 }, settings: { deck: 'kaoyan' } }) })
-      }),
-      env: { DB: d1 }
-    });
-    assert(legacyOk.status === 200, '旧版 v2 英语客户端仍可正常使用 /api/sync');
-    assert(d1.raw.prepare('SELECT COUNT(*) AS c FROM progress_v3').get().c === 0, '旧接口写入未污染 progress_v3');
   }
 
   // 2. 启动两台设备共享同一同步码，分别学习英语与日语

@@ -12,10 +12,6 @@
   const DEFAULT_DECK_BY_LANG = { en: 'kaoyan', ja: 'jlpt-n5' };
   const DEVICE_LS_KEY = 'kv.device.v3';
   const DEVICE_IDB_KEY = 'device:v3';
-  const MIGRATION_LS_KEY = 'kv.migration.v3';
-  const MIGRATION_IDB_KEY = 'migration:v3';
-  const LEGACY_LS_KEY = 'kv.state.v2';
-  const LEGACY_IDB_KEY = 'state';
   const IDB_NAME = 'kaoyan-vocab';
   const IDB_STORE = 'progress';
   const SCHEMA = 3;
@@ -169,7 +165,6 @@
       fsrs: {},                  // itemId -> {s,d,due,last,reps,lapses,st,mute?}
       session: null,             // {ids:itemId[],pos,results,visited,mode,pmode,label,kind,round,startedAt}
       settings: LANG_SETTINGS_DEF(lang),
-      pendingReview: { ambiguous: [], invalid: [], legacySession: null },
       rev: 0,
       resetGen: 0,
       updated: 0
@@ -273,13 +268,6 @@
     }
     const dk = deckOf(out.settings.deck);
     if (!dk || (dk.lang || 'en') !== expectedLang) out.settings.deck = defaultDeckForLang(expectedLang);
-    if (o.pendingReview && typeof o.pendingReview === 'object') {
-      out.pendingReview = {
-        ambiguous: Array.isArray(o.pendingReview.ambiguous) ? cloneObj(o.pendingReview.ambiguous) : [],
-        invalid: Array.isArray(o.pendingReview.invalid) ? cloneObj(o.pendingReview.invalid) : [],
-        legacySession: o.pendingReview.legacySession ? cloneObj(o.pendingReview.legacySession) : null
-      };
-    }
     out.rev = Number.isInteger(o.rev) ? o.rev : 0;
     out.resetGen = Number.isInteger(o.resetGen) ? o.resetGen : 0;
     out.updated = o.updated || 0;
@@ -2840,7 +2828,6 @@
       marks: cloneObj(st.marks),
       fsrs: cloneObj(st.fsrs),
       settings: cloneObj(st.settings),
-      pendingReview: cloneObj(st.pendingReview || { ambiguous: [], invalid: [], legacySession: null }),
       resetGen: st.resetGen || 0
     };
   }
@@ -2850,18 +2837,16 @@
     if (!ALLOWED_LANGS.has(expectedLang)) return { ok: false, error: '未知语言' };
     if (!rawObj || typeof rawObj !== 'object') return { ok: false, error: '文件格式不对' };
 
-    // 显式拒绝缺失 lang 的 v3 数据
-    if (rawObj.v >= 3 && !ALLOWED_LANGS.has(rawObj.lang)) {
+    // 仅支持当前 v3 分语言备份格式
+    if (!(rawObj.v >= 3)) {
+      return { ok: false, error: '不支持旧版备份格式，请使用当前版本备份' };
+    }
+    if (!ALLOWED_LANGS.has(rawObj.lang)) {
       return { ok: false, error: '备份缺少语言标识，已拒绝导入' };
     }
     // 严格拒绝错误语言备份（即使改过文件名）
-    if (rawObj.lang && rawObj.lang !== expectedLang) {
+    if (rawObj.lang !== expectedLang) {
       return { ok: false, error: `语言不匹配：当前为 ${expectedLang}，文件为 ${rawObj.lang}` };
-    }
-    // 旧版 v2 英语备份仅允许走英语安全迁移
-    if (!rawObj.lang && rawObj.v === 2) {
-      if (expectedLang !== 'en') return { ok: false, error: '旧版备份仅支持导入英语进度' };
-      return migrateLegacyV2({ backupPayload: rawObj, map: opts.map, mergeIntoCurrent: true });
     }
     if (!rawObj.marks || typeof rawObj.marks !== 'object') {
       return { ok: false, error: '备份缺少学习标记' };
@@ -2889,7 +2874,6 @@
         fsrs: rawObj.fsrs && typeof rawObj.fsrs === 'object' ? rawObj.fsrs : {},
         session: opts.keepSession ? prevSnap.session : (rawObj.session || null),
         settings: Object.assign({}, LANG_SETTINGS_DEF(expectedLang), rawObj.settings || {}),
-        pendingReview: rawObj.pendingReview || { ambiguous: [], invalid: [], legacySession: null },
         rev: (prevSnap.rev || 0) + 1,
         resetGen: Math.max(prevSnap.resetGen || 0, rawObj.resetGen || 0),
         updated: Date.now()
@@ -3368,386 +3352,6 @@
 
   document.getElementById('deck-pill').addEventListener('click', openDeckPicker);
 
-  /* ---------------- 一次性英语 v2 → v3 安全迁移 ---------------- */
-  let enV2PosMapCache = null;
-  function loadEnV2PosMap(overrideMap) {
-    if (overrideMap) return Promise.resolve(overrideMap);
-    if (window.KV_EN_V2_POS_MAP) return Promise.resolve(window.KV_EN_V2_POS_MAP);
-    if (enV2PosMapCache) return Promise.resolve(enV2PosMapCache);
-    return new Promise((resolve, reject) => {
-      const sc = document.createElement('script');
-      sc.src = 'decks/en_v2_pos_map.js';
-      sc.onload = () => {
-        if (!window.KV_EN_V2_POS_MAP) { reject(new Error('迁移映射表未加载')); return; }
-        enV2PosMapCache = window.KV_EN_V2_POS_MAP;
-        resolve(enV2PosMapCache);
-      };
-      sc.onerror = () => reject(new Error('无法加载旧版词库映射表'));
-      document.head.appendChild(sc);
-    });
-  }
-
-  function buildEnWordToIdMap(map) {
-    // 优先使用已加载的 kaoyan/en_v2_pos_map 构造稳定 itemId（与 data/en/item_registry.json 一致）
-    const out = new Map();
-    let nextId = 0;
-    const deckOrder = ['kaoyan', 'cet4', 'cet6', 'ielts', 'toefl', 'gre'];
-    const vocab = map.vocab || [];
-    for (const dId of deckOrder) {
-      const arr = (map.decks && map.decks[dId]) || [];
-      for (const vIdx of arr) {
-        const w = vocab[vIdx];
-        if (w !== undefined && !out.has(w)) {
-          out.set(w, nextId++);
-        }
-      }
-    }
-    return out;
-  }
-
-  function fingerprintLegacy(src) {
-    const str = JSON.stringify({
-      u: (src && src.updated) || 0,
-      m: src && src.marks ? Object.keys(src.marks).length : 0,
-      f: src && src.fsrs ? Object.keys(src.fsrs).length : 0,
-      d: (src && src.settings && src.settings.deck) || ''
-    });
-    return sha256Fallback(str).slice(0, 16);
-  }
-
-  function resolveLegacyEnKey(rawKey, legacy, map, wordToId) {
-    if (!/^\d+$/.test(String(rawKey))) return { status: 'invalid', reason: 'non-integer-key' };
-    const num = Number(rawKey);
-    if (!Number.isSafeInteger(num) || num < 0) return { status: 'invalid', reason: 'out-of-range' };
-    const deckOrder = ['kaoyan', 'cet4', 'cet6', 'ielts', 'toefl', 'gre'];
-    const vocab = map.vocab || [];
-    const globalRanges = map.globalRanges || {};
-    const maxPos = Math.max(...deckOrder.map(d => ((map.decks && map.decks[d]) || []).length));
-
-    // 若显式声明来源词库且索引落在该词库范围内，则可直接确认
-    const prov = legacy && legacy._provenanceDeck;
-    if (prov && map.decks && map.decks[prov] && num < map.decks[prov].length) {
-      const w = vocab[map.decks[prov][num]];
-      const itemId = wordToId.get(w);
-      if (itemId !== undefined) return { status: 'resolved', itemId, word: w, deck: prov };
-    }
-
-    // 超出最大分片数组长度，仅按全局 x.i 范围唯一解析
-    if (num >= maxPos) {
-      for (const dId of deckOrder) {
-        const range = globalRanges[dId];
-        if (range && num >= range[0] && num <= range[1]) {
-          const pos = num - range[0];
-          const w = vocab[map.decks[dId][pos]];
-          const itemId = wordToId.get(w);
-          if (itemId !== undefined) return { status: 'resolved', itemId, word: w, deck: dId };
-        }
-      }
-      return { status: 'invalid', reason: 'beyond-global-range' };
-    }
-
-    // 收集所有可能对应的 (deck, word, itemId)
-    const cands = [];
-    const seenIds = new Set();
-    for (const dId of deckOrder) {
-      const arr = (map.decks && map.decks[dId]) || [];
-      if (num >= arr.length) continue;
-      const w = vocab[arr[num]];
-      const itemId = wordToId.get(w);
-      const kind = (map.kinds && map.kinds[dId] && map.kinds[dId][num]) || 'b';
-      if (itemId === undefined) continue;
-      cands.push({ deck: dId, word: w, itemId, kind });
-      seenIds.add(itemId);
-    }
-    if (seenIds.size === 0) return { status: 'invalid', reason: 'no-candidate' };
-    if (seenIds.size === 1) {
-      const only = cands[0];
-      return { status: 'resolved', itemId: only.itemId, word: only.word, deck: only.deck };
-    }
-    // 多个候选指向不同单词：禁止依据 settings.deck 猜测，进入待确认区
-    return { status: 'ambiguous', candidates: cands };
-  }
-
-  async function migrateLegacyV2(opts) {
-    opts = opts || {};
-    const tmpKey = langLsKey('en') + '.tmp';
-    // 1. 收集来源（备份传入 / localStorage / IndexedDB）
-    let lsRaw = null, idbRaw = null, lsCorrupt = false;
-    let sourceLabel = 'none';
-    if (opts.backupPayload) {
-      lsRaw = opts.backupPayload;
-      sourceLabel = 'backup';
-    } else {
-      try {
-        const s = localStorage.getItem(LEGACY_LS_KEY);
-        if (s !== null) lsRaw = JSON.parse(s);
-      } catch (e) { lsCorrupt = true; }
-      try { idbRaw = await IDB.get(LEGACY_IDB_KEY); } catch (e) { }
-    }
-
-    if (lsCorrupt && !idbRaw) {
-      const receipt = { status: 'error', reason: 'corrupt-v2-ls', at: Date.now() };
-      try { localStorage.setItem(MIGRATION_LS_KEY, JSON.stringify(receipt)); } catch (e) { }
-      return { ok: false, error: '旧版进度损坏，已保留原始数据', receipt };
-    }
-    if (!lsRaw && !idbRaw) return { ok: true, skipped: true, reason: 'no-legacy-data' };
-
-    // 显式拒绝缺失 lang 的 v3 数据
-    for (const r of [lsRaw, idbRaw]) {
-      if (r && typeof r === 'object' && r.v >= 3 && !ALLOWED_LANGS.has(r.lang)) {
-        return { ok: false, error: '检测到缺失语言标识的 v3 数据，拒绝按旧版迁移' };
-      }
-    }
-
-    // 选取更新的副本，同时保留另一份在备份收据中
-    let primary = lsRaw || idbRaw;
-    if (lsRaw && idbRaw) {
-      if ((idbRaw.updated || 0) > (lsRaw.updated || 0)) {
-        primary = idbRaw;
-        sourceLabel = 'idb-newer';
-      } else {
-        primary = lsRaw;
-        sourceLabel = 'ls-newer';
-      }
-    } else if (!opts.backupPayload) {
-      sourceLabel = lsRaw ? 'ls-only' : 'idb-only';
-    }
-
-    const fp = fingerprintLegacy(primary);
-    // 幂等保护：同一指纹已完成迁移且无未完成 .tmp 时直接跳过
-    let prevReceipt = null;
-    try { prevReceipt = JSON.parse(localStorage.getItem(MIGRATION_LS_KEY) || 'null'); } catch (e) { }
-    const hasTmp = !!localStorage.getItem(tmpKey);
-    if (!opts.force && !opts.backupPayload && prevReceipt && prevReceipt.status === 'done' &&
-        prevReceipt.sourceFingerprint === fp && !hasTmp) {
-      return { ok: true, skipped: true, reason: 'already-migrated', receipt: prevReceipt };
-    }
-
-    let map;
-    try { map = await loadEnV2PosMap(opts.map); }
-    catch (e) { return { ok: false, error: e.message }; }
-    const wordToId = buildEnWordToIdMap(map);
-
-    // 读取现有 v3.en（若新设备已有新版进度，先读取并优先保留新版）
-    const hadExistingV3 = !!localStorage.getItem(langLsKey('en'));
-    const preV3Snap = hadExistingV3 ? cloneObj(langStates.en) : null;
-    const baseState = hadExistingV3 ? cloneObj(langStates.en) : emptyLangState('en');
-
-    // 备份收据先落盘
-    const backupReceipt = {
-      status: 'in_progress',
-      sourceLabel,
-      sourceFingerprint: fp,
-      hadExistingV3,
-      preV3Snapshot: preV3Snap,
-      legacyBackup: { ls: lsRaw, idb: idbRaw },
-      startedAt: Date.now()
-    };
-    try { localStorage.setItem(MIGRATION_LS_KEY, JSON.stringify(backupReceipt)); } catch (e) { }
-
-    const legacyMarks = (primary.marks && typeof primary.marks === 'object') ? primary.marks : {};
-    const legacyFsrs = (primary.fsrs && typeof primary.fsrs === 'object') ? primary.fsrs : {};
-    const allKeys = [...new Set([...Object.keys(legacyMarks), ...Object.keys(legacyFsrs)])];
-
-    const newPendingAmbig = baseState.pendingReview.ambiguous.slice();
-    const newPendingInv = baseState.pendingReview.invalid.slice();
-    let migratedCount = 0, ambiguousCount = 0, invalidCount = 0;
-
-    for (const k of allKeys) {
-      const mVal = legacyMarks[k];
-      const fVal = legacyFsrs[k];
-      const res = resolveLegacyEnKey(k, primary, map, wordToId);
-      if (res.status === 'resolved') {
-        const id = res.itemId;
-        const v3HasMark = baseState.marks[id] !== undefined;
-        const v3HasFsrs = baseState.fsrs[id] !== undefined;
-        if (v3HasMark || v3HasFsrs) {
-          const v3Time = (baseState.fsrs[id] && baseState.fsrs[id].last) || baseState.updated || 0;
-          const v2Time = (fVal && fVal.last) || primary.updated || 0;
-          if (v3Time >= v2Time) {
-            // 已有新版且较新，保留新版不静默覆盖，记录待确认冲突
-            if (mVal !== undefined && mVal !== baseState.marks[id]) {
-              newPendingAmbig.push({
-                legacyKey: k, mark: mVal, fsrs: fVal || null,
-                source: 'v2-vs-v3-conflict',
-                hintDeck: (primary.settings && primary.settings.deck) || '',
-                candidates: [{ deck: res.deck, word: res.word, itemId: id }]
-              });
-              ambiguousCount++;
-            } else {
-              migratedCount++;
-            }
-            continue;
-          }
-        }
-        if (mVal === 1 || mVal === 2 || mVal === 3) baseState.marks[id] = mVal;
-        if (fVal && typeof fVal === 'object') baseState.fsrs[id] = cloneObj(fVal);
-        migratedCount++;
-      } else if (res.status === 'ambiguous') {
-        newPendingAmbig.push({
-          legacyKey: k,
-          mark: mVal !== undefined ? mVal : null,
-          fsrs: fVal ? cloneObj(fVal) : null,
-          source: sourceLabel,
-          hintDeck: (primary.settings && primary.settings.deck) || '',
-          candidates: res.candidates
-        });
-        ambiguousCount++;
-      } else {
-        newPendingInv.push({
-          legacyKey: k,
-          mark: mVal !== undefined ? mVal : null,
-          fsrs: fVal ? cloneObj(fVal) : null,
-          source: sourceLabel,
-          reason: res.reason
-        });
-        invalidCount++;
-      }
-    }
-
-    // 迁移未完成会话：无法统一定位则保留原始副本，不启动错位会话
-    if (primary.session && Array.isArray(primary.session.ids) && primary.session.ids.length) {
-      const resolvedIds = [];
-      let allOk = true;
-      for (const sid of primary.session.ids) {
-        const sr = resolveLegacyEnKey(String(sid), primary, map, wordToId);
-        if (sr.status === 'resolved') resolvedIds.push(sr.itemId);
-        else { allOk = false; break; }
-      }
-      if (allOk && !baseState.session) {
-        baseState.session = Object.assign({}, cloneObj(primary.session), { ids: resolvedIds });
-      } else if (!allOk) {
-        baseState.pendingReview.legacySession = cloneObj(primary.session);
-        if (!hadExistingV3) baseState.session = null;
-      }
-    }
-
-    // 迁移英语偏好（保留现有设备外观设置仅在首次迁移时从 v2 读取）
-    if (primary.settings && typeof primary.settings === 'object') {
-      if (!hadExistingV3) {
-        for (const k of LANG_SETTING_KEYS) {
-          if (primary.settings[k] !== undefined && deckOf(k === 'deck' ? primary.settings[k] : 'kaoyan')) {
-            baseState.settings[k] = primary.settings[k];
-          }
-        }
-        const dk = deckOf(baseState.settings.deck);
-        if (!dk || (dk.lang || 'en') !== 'en') baseState.settings.deck = 'kaoyan';
-      }
-      if (!localStorage.getItem(DEVICE_LS_KEY)) {
-        for (const k of DEVICE_KEYS) {
-          if (primary.settings[k] !== undefined) D[k] = primary.settings[k];
-        }
-        persistDeviceLS();
-      }
-    }
-
-    baseState.pendingReview = {
-      ambiguous: newPendingAmbig,
-      invalid: newPendingInv,
-      legacySession: baseState.pendingReview.legacySession || null
-    };
-    baseState.rev = (baseState.rev || 0) + 1;
-    baseState.updated = Date.now();
-
-    // 临时写入 -> 回读校验（零静默丢弃） -> 原子落盘
-    const expectedTotal = allKeys.length;
-    if (migratedCount + ambiguousCount + invalidCount !== expectedTotal) {
-      return { ok: false, error: '迁移校验失败：数量不守恒' };
-    }
-    try {
-      localStorage.setItem(tmpKey, JSON.stringify(baseState));
-      const readBack = JSON.parse(localStorage.getItem(tmpKey));
-      if (!readBack || readBack.lang !== 'en' || readBack.v !== SCHEMA) {
-        throw new Error('回读校验失败');
-      }
-      if (!persistLangLS('en', readBack)) throw new Error('写入 v3 失败');
-      localStorage.removeItem(tmpKey);
-    } catch (e) {
-      const errReceipt = Object.assign({}, backupReceipt, { status: 'error', error: e.message, failedAt: Date.now() });
-      try { localStorage.setItem(MIGRATION_LS_KEY, JSON.stringify(errReceipt)); } catch (e2) { }
-      return { ok: false, error: e.message, receipt: errReceipt };
-    }
-
-    langStates.en = baseState;
-    if (activeLang === 'en') S = baseState;
-    await IDB.put(cloneObj(baseState), langIdbKey('en'));
-
-    const doneReceipt = {
-      status: 'done',
-      sourceLabel,
-      sourceFingerprint: fp,
-      hadExistingV3,
-      preV3Snapshot: preV3Snap,
-      counts: {
-        total: expectedTotal,
-        migrated: migratedCount,
-        ambiguous: ambiguousCount,
-        invalid: invalidCount
-      },
-      completedAt: Date.now()
-    };
-    try { localStorage.setItem(MIGRATION_LS_KEY, JSON.stringify(doneReceipt)); } catch (e) { }
-    await IDB.put(doneReceipt, MIGRATION_IDB_KEY);
-    return { ok: true, receipt: doneReceipt };
-  }
-
-  function rollbackLegacyV2() {
-    let receipt = null;
-    try { receipt = JSON.parse(localStorage.getItem(MIGRATION_LS_KEY) || 'null'); } catch (e) { }
-    if (!receipt) return { ok: false, error: '没有可回滚的迁移记录' };
-    if (receipt.hadExistingV3 && receipt.preV3Snapshot) {
-      langStates.en = receipt.preV3Snapshot;
-      persistLangLS('en', receipt.preV3Snapshot);
-      IDB.put(cloneObj(receipt.preV3Snapshot), langIdbKey('en'));
-    } else {
-      langStates.en = emptyLangState('en');
-      try { localStorage.removeItem(langLsKey('en')); } catch (e) { }
-      IDB.del(langIdbKey('en'));
-    }
-    if (activeLang === 'en') {
-      S = langStates.en;
-      buildDeckSet(); syncDeckUI();
-      if (curView === 'home') renderHome();
-    }
-    receipt.status = 'rolled_back';
-    receipt.rolledBackAt = Date.now();
-    try { localStorage.setItem(MIGRATION_LS_KEY, JSON.stringify(receipt)); } catch (e) { }
-    return { ok: true };
-  }
-
-  function previewPendingMigration(lang) {
-    const st = langStates[lang || 'en'];
-    return st ? cloneObj(st.pendingReview) : null;
-  }
-  function exportPendingMigration(lang) {
-    return JSON.stringify({ lang: lang || 'en', exportedAt: Date.now(), pendingReview: previewPendingMigration(lang || 'en') });
-  }
-  function confirmPendingMigrationItem(legacyKey, chosenItemId, lang) {
-    const targetLang = lang || 'en';
-    const st = langStates[targetLang];
-    if (!st || !st.pendingReview) return false;
-    const idx = st.pendingReview.ambiguous.findIndex(x => String(x.legacyKey) === String(legacyKey));
-    if (idx < 0) return false;
-    const entry = st.pendingReview.ambiguous[idx];
-    if (!entry.candidates || !entry.candidates.some(c => c.itemId === chosenItemId)) return false;
-    if (entry.mark === 1 || entry.mark === 2 || entry.mark === 3) st.marks[chosenItemId] = entry.mark;
-    if (entry.fsrs) st.fsrs[chosenItemId] = cloneObj(entry.fsrs);
-    st.pendingReview.ambiguous.splice(idx, 1);
-    saveForLang(targetLang, true);
-    if (targetLang === activeLang && curView === 'home') renderHome();
-    return true;
-  }
-  function dismissPendingMigrationItem(legacyKey, lang) {
-    const targetLang = lang || 'en';
-    const st = langStates[targetLang];
-    if (!st || !st.pendingReview) return false;
-    const idx = st.pendingReview.ambiguous.findIndex(x => String(x.legacyKey) === String(legacyKey));
-    if (idx < 0) return false;
-    st.pendingReview.ambiguous.splice(idx, 1);
-    saveForLang(targetLang, true);
-    return true;
-  }
-
   /* ---------------- 主力多端云同步 v3（Cloudflare D1，按 (endpoint, key, lang) 独立分区） ---------------- */
   const SYNC_CFG_KEY = 'kv.sync.cfg.v1';
   const SYNC_MAX_BYTES = 512 * 1024;
@@ -3932,76 +3536,7 @@
     return {};
   }
 
-  // FSRS 定长二进制紧凑编码（每词固定 10 字节 + Base64，5490 词仅 ~71 KB，远低于 128 KB 上限）
-  // 布局：[0..1] uint16 wordIdx | [2..3] uint16 s*10 | [4] uint8 d*10 |
-  //       [5..6] uint16 last(2h units since 2025-01-01) | [7..8] uint16 dueDelta(hours, 0=10m) |
-  //       [9] uint8 (reps<<4 | lapses<<2 | st)
   const FSRS_EPOCH_MS = Date.UTC(2025, 0, 1);
-  const FSRS_REC_BYTES = 10;
-
-  function encodeFsrsBinary(fsrs) {
-    if (!fsrs || typeof fsrs !== 'object') return '';
-    const entries = [];
-    for (const k in fsrs) {
-      const idx = +k;
-      const c = fsrs[k];
-      if (!c || !c.reps || idx < 0 || idx > 65535) continue;
-      entries.push([idx, c]);
-    }
-    if (!entries.length) return '';
-    const buf = new Uint8Array(entries.length * FSRS_REC_BYTES);
-    const dv = new DataView(buf.buffer);
-    for (let j = 0; j < entries.length; j++) {
-      const [idx, c] = entries[j];
-      const off = j * FSRS_REC_BYTES;
-      const s10 = fsrsClamp(Math.round((c.s || 0.4) * 10), 1, 65535);
-      const d10 = fsrsClamp(Math.round((c.d || 5) * 10), 10, 100);
-      const lastMs = c.last || Date.now();
-      const lastHr2 = fsrsClamp(Math.round((lastMs - FSRS_EPOCH_MS) / 7200000), 0, 65535);
-      const deltaMs = Math.max(0, (c.due || lastMs) - lastMs);
-      const dueDeltaHr = deltaMs <= 30 * 60000 ? 0 : fsrsClamp(Math.round(deltaMs / 3600000), 1, 65535);
-      const reps4 = fsrsClamp(c.reps | 0, 0, 15);
-      const lapses2 = fsrsClamp(c.lapses | 0, 0, 3);
-      const st2 = (c.st | 0) & 3;
-      dv.setUint16(off, idx, false);
-      dv.setUint16(off + 2, s10, false);
-      dv.setUint8(off + 4, d10);
-      dv.setUint16(off + 5, lastHr2, false);
-      dv.setUint16(off + 7, dueDeltaHr, false);
-      dv.setUint8(off + 9, (reps4 << 4) | (lapses2 << 2) | st2);
-    }
-    let bin = '';
-    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
-    return btoa(bin);
-  }
-
-  function decodeFsrsBinary(b64) {
-    const out = {};
-    if (!b64 || typeof b64 !== 'string') return out;
-    const bin = atob(b64);
-    const count = Math.floor(bin.length / FSRS_REC_BYTES);
-    const buf = new Uint8Array(count * FSRS_REC_BYTES);
-    for (let i = 0; i < buf.length; i++) buf[i] = bin.charCodeAt(i);
-    const dv = new DataView(buf.buffer);
-    for (let j = 0; j < count; j++) {
-      const off = j * FSRS_REC_BYTES;
-      const idx = dv.getUint16(off, false);
-      const s = dv.getUint16(off + 2, false) / 10;
-      const d = dv.getUint8(off + 4) / 10;
-      const lastHr2 = dv.getUint16(off + 5, false);
-      const dueDeltaHr = dv.getUint16(off + 7, false);
-      const flags = dv.getUint8(off + 9);
-      const last = FSRS_EPOCH_MS + lastHr2 * 7200000;
-      const reps = (flags >> 4) & 15;
-      const lapses = (flags >> 2) & 3;
-      const st = flags & 3;
-      const mute = (s >= 3000 && reps === 15) ? 1 : 0;
-      const due = mute ? (last + 3650 * DAY_MS) : (last + (dueDeltaHr === 0 ? 10 * 60000 : dueDeltaHr * 3600000));
-      out[idx] = { s, d, due, last, reps, lapses, st };
-      if (mute) out[idx].mute = 1;
-    }
-    return out;
-  }
 
   function decodeFsrsCompact(obj) {
     const out = {};
@@ -4165,7 +3700,7 @@
     }
     const fsrs = (o.ff === 'b16' && typeof o.f === 'string')
       ? decodeFsrsBinaryV3(o.f)
-      : (o.ff === 'b10' && typeof o.f === 'string' ? decodeFsrsBinary(o.f) : decodeFsrsCompact(o.f || o.fsrs));
+      : decodeFsrsCompact(o.f || o.fsrs);
     return {
       lang: o.lang,
       registryVersion: o.registryVersion || REGISTRY_VERSION,
@@ -4760,12 +4295,6 @@
       W = W.slice().reverse();
       buildDeckSet();
     },
-    migrateLegacyV2,
-    rollbackLegacyV2,
-    previewPendingMigration,
-    exportPendingMigration,
-    confirmPendingMigrationItem,
-    dismissPendingMigrationItem,
     getWordById: wordById,
     findWords,
     // P2 同步与备份测试钩子
@@ -4794,12 +4323,7 @@
 
   /* ---------------- 启动 ---------------- */
   async function boot() {
-    // 1. 尝试安全迁移旧版英语 v2（若存在且未完成）
-    try {
-      await migrateLegacyV2();
-    } catch (e) { }
-
-    // 2. 用 IndexedDB 里的较新副本对齐（设备设置 & 英语/日语分区各自独立比对）
+    // 1. 用 IndexedDB 里的较新副本对齐（设备设置 & 英语/日语分区各自独立比对）
     try {
       const devChanged = await hydrateDeviceFromIDB();
       if (devChanged) activeLang = ALLOWED_LANGS.has(D.lang) ? D.lang : 'en';

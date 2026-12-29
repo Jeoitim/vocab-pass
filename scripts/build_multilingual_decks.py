@@ -8,7 +8,6 @@ Outputs:
   data/ja/item_registry.json
   www/decks/{kaoyan,cet4,cet6,ielts,toefl,gre}.js  (v3 __VP_REGISTER_DECK__)
   www/decks/jlpt-{n5,n4,n3,n2,n1}.js              (v3 __VP_REGISTER_DECK__)
-  www/decks/en_v2_pos_map.js                      (lazy migration lookup map)
   www/data.js                                     (KV_DECKS + KV_WORDS + KV_DECK_SHARDS)
 """
 import json
@@ -264,13 +263,7 @@ def main():
             "capabilities": caps,
         })
 
-    # 3. Emit lazy-loaded migration map JS
-    pos_map_path = ROOT / "data" / "migration" / "en_v2_pos_map.json"
-    pos_map_raw = pos_map_path.read_text(encoding="utf-8").strip()
-    en_pos_js = DECKS_DIR / "en_v2_pos_map.js"
-    en_pos_js.write_text(f"window.KV_EN_V2_POS_MAP={pos_map_raw};\n", encoding="utf-8")
-
-    # 4. Write www/data.js (preserves KV_WORDS for perf.js / single.js + registers kaoyan shard)
+    # 3. Write www/data.js (preserves KV_WORDS for perf.js / single.js + registers kaoyan shard)
     decks_json = json.dumps(all_decks_manifest, ensure_ascii=False, separators=(",", ":"))
     kaoyan_json = json.dumps(kaoyan_words, ensure_ascii=False, separators=(",", ":"))
     data_js = (
@@ -293,7 +286,7 @@ def main():
 
     print(f"EN registry: {en_reg['nextId']} unique itemIds (abandon={next(iter(en_abandon.values()))}, credit={en_credit}, credibility={en_cred})")
     print(f"JA registry: {ja_reg['nextId']} unique itemIds (開く|あく={ja_aku}, 開く|ひらく={ja_hiraku})")
-    print(f"Wrote www/data.js ({(ROOT / 'www' / 'data.js').stat().st_size / 1e6:.2f} MB) and 11 deck shards + en_v2_pos_map.js")
+    print(f"Wrote www/data.js ({(ROOT / 'www' / 'data.js').stat().st_size / 1e6:.2f} MB) and 11 deck shards")
 
 
 if __name__ == "__main__":

@@ -4,11 +4,10 @@ VocabPass 现仅保留干净的 **v3 分语言隔离同步架构**（`/api/sync-
 
 ## 1. 上线与数据库重建
 
-1. **破坏性重置已有旧版 D1 数据库**（会删除旧版 `progress` 与 `sync_creations` 表）：
+1. **初始化 D1 数据库**（`functions/api/sync-v3/[lang].js` 运行时亦会自动建表）：
    ```bash
-   npx wrangler d1 execute vocab-pass-db --remote --file=./migrations/0001_reset_to_progress_v3.sql
+   npx wrangler d1 execute vocab-pass-db --remote --file=./schema.sql
    ```
-   全新空库可直接执行 `schema.sql`。
 2. **部署 Cloudflare Pages（包含 `functions/api/sync-v3/[lang].js`、`functions/api/dav.js`、`functions/api/bing.js`）**：
    - D1 绑定变量名：`DB` -> `vocab-pass-db`
    - 可选环境变量：`SYNC_ORIGIN`

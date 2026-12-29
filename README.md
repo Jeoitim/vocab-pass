@@ -161,9 +161,9 @@ node test/sync_v3_d1_integration.mjs
 #### Cloudflare Pages + D1 云同步部署
 
 1. 将仓库接入 Cloudflare Pages，构建输出目录设为 `dist/site`（Cloudflare 会自动部署根目录的 `functions/api/`）。
-2. **破坏性重建 D1 数据库**（单用户无需保留旧版表）：
+2. **初始化 D1 数据库**：
    ```bash
-   npx wrangler d1 execute vocab-pass-db --remote --file=./migrations/0001_reset_to_progress_v3.sql
+   npx wrangler d1 execute vocab-pass-db --remote --file=./schema.sql
    ```
    全新部署可直接执行 `schema.sql`。
 3. 在 Cloudflare Pages 项目 **Settings → Functions → D1 database bindings** 中，添加绑定变量名 `DB` 指向 `vocab-pass-db`。

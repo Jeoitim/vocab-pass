@@ -1,5 +1,5 @@
 // P2 真实 Pages Functions + 本地 SQLite/D1 集成测试
-// 使用 Node 内置 node:sqlite 执行真实 schema.sql + migrations/0001_reset_to_progress_v3.sql，
+// 使用 Node 内置 node:sqlite 执行真实 schema.sql，
 // 直接调用 functions/api/sync-v3/[lang].js。
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -22,7 +22,7 @@ const tick = ms => new Promise(r => setTimeout(r, ms || 0));
 function createLocalD1() {
   const db = new DatabaseSync(':memory:');
   db.exec(fs.readFileSync('schema.sql', 'utf8'));
-  db.exec(fs.readFileSync('migrations/0001_reset_to_progress_v3.sql', 'utf8')); // 验证破坏性重建幂等
+  db.exec(fs.readFileSync('schema.sql', 'utf8')); // 验证建表幂等
   _testResetTableReady();
   return {
     raw: db,

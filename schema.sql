@@ -1,6 +1,5 @@
 -- VocabPass Cloudflare D1 数据表（v3 分语言隔离）
 -- 全新部署：npx wrangler d1 execute vocab-pass-db --remote --file=./schema.sql
--- 破坏性重建已有旧版数据库：npx wrangler d1 execute vocab-pass-db --remote --file=./migrations/0001_reset_to_progress_v3.sql
 
 CREATE TABLE IF NOT EXISTS progress_v3 (
   uid TEXT NOT NULL,
